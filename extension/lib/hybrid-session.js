@@ -1,10 +1,11 @@
 // ============================================================================
 // LocalForm AI - Firebase AI Logic hybrid session (#BuildHybridAI)
 // ============================================================================
-// Routes prompt requests through the Firebase AI Logic Web SDK in
-// PREFER_ON_DEVICE mode: on-device Gemini Nano via Chrome's Prompt API when
-// available, with seamless fallback to the cloud-hosted Gemini Developer API
-// model (free tier) otherwise. This is the same hybrid inference path the
+// Routes prompt requests through the Firebase AI Logic Web SDK. By default the
+// mode is ONLY_ON_DEVICE: Gemini Nano via Chrome's Prompt API, never the cloud.
+// Only when the user turns on the cloud option does the mode become
+// PREFER_ON_DEVICE: on-device first, then the cloud-hosted Gemini Developer API
+// model. This is the same hybrid inference path the
 // #BuildHybridAI rules ask for, and it satisfies "imported and actually
 // called": every panel prompt goes through getGenerativeModel() here whenever
 // a local Firebase config exists.
@@ -41,6 +42,12 @@ const PLACEHOLDER_VALUE = /^\s*(YOUR[_-]|TODO|REPLACE|XXX)/i;
 // sets inCloudParams explicitly; gemini-3.5-flash-lite is the replacement the
 // API itself names in that error.
 const DEFAULT_HYBRID_IN_CLOUD_MODEL = "gemini-3.5-flash-lite";
+
+// Hard cap on every cloud response, thinking tokens included (Gemini API:
+// max_output_tokens "acts as a hard cutoff", https://ai.google.dev/gemini-api/docs/thinking).
+// It bounds the cost of one cloud request: at the published $2.50 per 1M output
+// tokens, 4096 tokens is about one cent.
+export const CLOUD_MAX_OUTPUT_TOKENS = 4096;
 
 // The Firebase Schema shape is a subset of OpenAPI 3.0: uppercase type names,
 // and only these fields. Chrome's responseConstraint accepts full JSON
@@ -79,8 +86,15 @@ export function configLooksUsable(config) {
 // but mode/onDeviceParams/inCloudParams at the top level. The system prompt
 // is applied to BOTH legs; a responseConstraint is applied to the on-device
 // leg as raw JSON Schema (the Prompt API's own format, forwarded unchanged).
-export function buildHybridParams(firebase, { systemPrompt, responseConstraint } = {}) {
-  const params = { mode: firebase.InferenceMode.PREFER_ON_DEVICE };
+//
+// allowCloud is the user's explicit cloud opt-in and must be passed as a
+// boolean. Without it the mode is ONLY_ON_DEVICE and no cloud leg is built, so
+// nothing can reach the cloud: if the on-device model is unavailable the
+// prompt fails loudly instead of falling back. With it, the mode is
+// PREFER_ON_DEVICE (on-device first, cloud when needed).
+export function buildHybridParams(firebase, { systemPrompt, responseConstraint, allowCloud } = {}) {
+  if (typeof allowCloud !== "boolean") throw new Error("buildHybridParams: allowCloud must be true or false");
+  const params = { mode: allowCloud ? firebase.InferenceMode.PREFER_ON_DEVICE : firebase.InferenceMode.ONLY_ON_DEVICE };
   const onDeviceParams = {};
   if (systemPrompt) {
     onDeviceParams.createOptions = {
@@ -91,9 +105,13 @@ export function buildHybridParams(firebase, { systemPrompt, responseConstraint }
     onDeviceParams.promptOptions = { responseConstraint };
   }
   if (Object.keys(onDeviceParams).length > 0) params.onDeviceParams = onDeviceParams;
-  // Always set inCloudParams: it requires a model name, and the SDK's stale
-  // built-in default must never apply (see DEFAULT_HYBRID_IN_CLOUD_MODEL).
-  params.inCloudParams = { model: DEFAULT_HYBRID_IN_CLOUD_MODEL };
+  if (!allowCloud) return params;
+  // With cloud allowed, always set inCloudParams: it requires a model name, and
+  // the SDK's stale built-in default must never apply (see DEFAULT_HYBRID_IN_CLOUD_MODEL).
+  params.inCloudParams = {
+    model: DEFAULT_HYBRID_IN_CLOUD_MODEL,
+    generationConfig: { maxOutputTokens: CLOUD_MAX_OUTPUT_TOKENS }
+  };
   if (systemPrompt) params.inCloudParams.systemInstruction = systemPrompt;
   return params;
 }
@@ -166,9 +184,13 @@ export function describeCloudFailure(err) {
   return `The cloud request failed: ${short}`;
 }
 
+const CLOUD_OFF_MESSAGE =
+  "On-device AI is unavailable and the cloud option is off, so nothing was sent. Turn on \"Allow cloud AI\" in the AI Model tab to use the cloud.";
+
 class HybridPromptSession {
-  constructor(firebase, ai, { systemPrompt } = {}) {
+  constructor(firebase, ai, { systemPrompt, allowCloud } = {}) {
     this.firebase = firebase;
+    this.allowCloud = allowCloud;
     this.ai = ai;
     this.systemPrompt = systemPrompt;
     // One GenerativeModel per distinct responseConstraint, because the
@@ -182,13 +204,21 @@ class HybridPromptSession {
     this.lastBackend = null;
   }
 
+  // The SDK sends the request to the cloud whenever Chrome has no Prompt API at
+  // all, whatever the mode says (it builds no on-device adapter then). With
+  // cloud off, refuse before the SDK is reached unless the Prompt API exists.
+  assertNoCloudLeak() {
+    if (this.allowCloud) return;
+    if (!globalThis.LanguageModel) throw new Error(CLOUD_OFF_MESSAGE);
+  }
+
   getModel(responseConstraint) {
     const key = responseConstraint ? JSON.stringify(responseConstraint) : "";
     let model = this.models.get(key);
     if (!model) {
       model = this.firebase.getGenerativeModel(
         this.ai,
-        buildHybridParams(this.firebase, { systemPrompt: this.systemPrompt, responseConstraint })
+        buildHybridParams(this.firebase, { systemPrompt: this.systemPrompt, responseConstraint, allowCloud: this.allowCloud })
       );
       this.models.set(key, model);
       // Every panel flow that creates a session starts from a click, so the
@@ -202,7 +232,10 @@ class HybridPromptSession {
     if (!responseConstraint) return text;
     return {
       contents: [{ role: "user", parts: [{ text }] }],
+      // A request-level generationConfig replaces the model-level one, so the
+      // output cap is repeated here.
       generationConfig: {
+        maxOutputTokens: CLOUD_MAX_OUTPUT_TOKENS,
         responseMimeType: "application/json",
         responseSchema: toFirebaseSchema(responseConstraint)
       }
@@ -211,6 +244,7 @@ class HybridPromptSession {
 
   async prompt(text, { responseConstraint, signal } = {}) {
     try {
+      this.assertNoCloudLeak();
       // signal cancels the HTTP request; it cannot undo work the backend already started.
       const result = await this.getModel(responseConstraint).generateContent(this.buildRequest(text, responseConstraint), ...(signal ? [{ signal }] : []));
       const response = result.response;
@@ -220,7 +254,7 @@ class HybridPromptSession {
       return response.text();
     } catch (err) {
       if (err?.name !== 'AbortError') {
-        this.lastError = describeCloudFailure(err);
+        this.lastError = this.allowCloud ? describeCloudFailure(err) : CLOUD_OFF_MESSAGE;
         this.onError?.(this.lastError);
       }
       throw err;
@@ -231,6 +265,7 @@ class HybridPromptSession {
   // Firebase yields delta chunks.
   async *promptStreaming(text, { responseConstraint } = {}) {
     try {
+      this.assertNoCloudLeak();
       const result = await this.getModel(responseConstraint).generateContentStream(this.buildRequest(text, responseConstraint));
       for await (const chunk of result.stream) {
         yield chunk.text();
@@ -241,7 +276,7 @@ class HybridPromptSession {
       this.lastBackend = final?.inferenceSource ?? null;
     } catch (err) {
       if (err?.name !== 'AbortError') {
-        this.lastError = describeCloudFailure(err);
+        this.lastError = this.allowCloud ? describeCloudFailure(err) : CLOUD_OFF_MESSAGE;
         this.onError?.(this.lastError);
       }
       throw err;
@@ -262,6 +297,7 @@ export async function isHybridConfigured() {
 }
 
 export async function createHybridPromptSession(options = {}) {
+  if (typeof options.allowCloud !== "boolean") throw new Error("createHybridPromptSession: allowCloud must be true or false");
   const configModule = await loadFirebaseConfig();
   if (!configLooksUsable(configModule?.firebaseConfig)) return null;
 
@@ -275,7 +311,7 @@ export async function createHybridPromptSession(options = {}) {
 
   const app = await getOrInitFirebaseApp(firebase, configModule.firebaseConfig, configModule.appCheckDebugToken);
   const ai = firebase.getAI(app, { backend: new firebase.GoogleAIBackend() });
-  const session = new HybridPromptSession(firebase, ai, { systemPrompt: options.systemPrompt });
+  const session = new HybridPromptSession(firebase, ai, { systemPrompt: options.systemPrompt, allowCloud: options.allowCloud });
   // Create and warm the default (unconstrained) model immediately, so SDK
   // setup actually runs at session creation rather than on first prompt.
   session.getModel();

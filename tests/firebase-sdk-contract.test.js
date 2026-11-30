@@ -47,7 +47,7 @@ describe("firebase/ai hybrid contract (installed SDK " + firebaseVersion + ")", 
   });
 
   it("real getGenerativeModel applies inCloudParams.systemInstruction to the model", () => {
-    const params = buildHybridParams(realFirebase, { systemPrompt: "SYS-CONTRACT" });
+    const params = buildHybridParams(realFirebase, { systemPrompt: "SYS-CONTRACT", allowCloud: true });
     expect(params.mode).toBe(InferenceMode.PREFER_ON_DEVICE);
     const model = getGenerativeModel(ai, params);
     const si = model.systemInstruction;
@@ -71,9 +71,9 @@ describe("firebase/ai hybrid contract (installed SDK " + firebaseVersion + ")", 
     // builder must therefore ALWAYS set inCloudParams.model.
     const fallback = getGenerativeModel(ai, { mode: InferenceMode.PREFER_ON_DEVICE });
     expect(fallback.model).toContain("gemini-2.5-flash-lite");
-    const explicit = getGenerativeModel(ai, buildHybridParams(realFirebase, { systemPrompt: "S" }));
+    const explicit = getGenerativeModel(ai, buildHybridParams(realFirebase, { systemPrompt: "S", allowCloud: true }));
     expect(explicit.model).toContain("gemini-3.5-flash-lite");
-    const bare = getGenerativeModel(ai, buildHybridParams(realFirebase, {}));
+    const bare = getGenerativeModel(ai, buildHybridParams(realFirebase, { allowCloud: true }));
     expect(bare.model).toContain("gemini-3.5-flash-lite");
   });
 });
