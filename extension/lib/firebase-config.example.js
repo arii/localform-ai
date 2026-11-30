@@ -2,8 +2,8 @@
 // LocalForm AI - Firebase AI Logic configuration template (#BuildHybridAI)
 // ============================================================================
 // The extension runs hybrid inference through Firebase AI Logic: on-device
-// Gemini Nano (Chrome Prompt API) first, with seamless cloud fallback through
-// the Gemini Developer API (free tier, no billing required).
+// Gemini Nano (Chrome Prompt API) first. Cloud is used only after the user turns on Allow cloud AI, and then goes
+// through the Gemini Developer API (free tier, no billing required).
 //
 // SETUP (about 5 minutes):
 //   1. Copy this file to `firebase-config.js` in this same directory.

@@ -16,8 +16,8 @@ export function modelPanelView(report, { cloudConfigured = false } = {}) {
   }
   const states = KEYS.map((k) => report[k]);
   const allReady = states.every((s) => s === "available");
-  // A configured Firebase AI Logic fallback answers prompts when the built-in
-  // Prompt model is not available, so prompt tools stay usable.
+  // When the user has turned on cloud AI, Firebase AI Logic answers prompts when the
+  // built-in Prompt model is not available, so prompt tools stay usable.
   const promptReady = report.languageModel === "available" || cloudConfigured;
   const downloading = states.includes("downloading");
   const downloadable = states.includes("downloadable");
@@ -43,8 +43,8 @@ export function modelPanelView(report, { cloudConfigured = false } = {}) {
     detail = "Ask a question below, or use Auto-Fill.";
   } else if (promptReady) {
     const viaCloud = report.languageModel !== "available";
-    headline = viaCloud ? "Cloud fallback is configured" : "Prompt model is ready";
-    detail = viaCloud ? "The built-in Prompt model is not available here, so prompts go to the configured Firebase AI Logic fallback. It is untested until a prompt succeeds." : summary;
+    headline = viaCloud ? "Cloud AI is on (your choice)" : "Prompt model is ready";
+    detail = viaCloud ? "The built-in Prompt model is not available here, so prompts you send go to Firebase AI Logic in the cloud, because you turned on Allow cloud AI. Drafting asks before each send." : summary;
     if (showDownloadButton) action = "download";
   } else if (report.languageModel === "downloading") {
     headline = "Downloading the on-device models";
@@ -93,17 +93,16 @@ export function observeView({ hostname, enabled } = {}) {
   return { label: `Start observing ${hostname}`, disabled: false, pressed: false, hint: "" };
 }
 
-// Disclosure shown before "Improve automatically" when a cloud fallback is
-// configured: the loop sends the user's saved sample text to the model, so
+// Disclosure shown before "Improve automatically" when cloud AI is turned on: the loop sends the user's saved sample text to the model, so
 // when cloud can be used the user must agree first. Returns null when no cloud
 // is configured (on-device only, nothing leaves the device).
 export function improveCloudNotice(report, { cloudConfigured = false, action = "improve" } = {}) {
   if (!cloudConfigured) return null;
   const path = !report
-    ? "Chrome's on-device model is used when it is available; otherwise Google's Firebase AI Logic in the cloud is used."
+    ? "You turned on Allow cloud AI. Chrome's on-device model is used when it is available; otherwise Google's Firebase AI Logic in the cloud is used."
     : report.languageModel === "available"
-      ? "Chrome's on-device model is used first; Google's Firebase AI Logic in the cloud is used if it fails."
-      : "On-device AI is not available here, so every step would go to Google's Firebase AI Logic in the cloud.";
+      ? "You turned on Allow cloud AI. Chrome's on-device model is used first; Google's Firebase AI Logic in the cloud is used if it fails."
+      : "You turned on Allow cloud AI. On-device AI is not available here, so every step would go to Google's Firebase AI Logic in the cloud.";
   if (action === "run") {
     return `${path} Running samples sends each saved sample question to the model, so your saved sample questions can leave this device. Your Ask source ticks do not apply here.`;
   }
@@ -115,24 +114,24 @@ export function improveCloudNotice(report, { cloudConfigured = false, action = "
 export function autofillCloudNotice(report, { cloudConfigured = false, pageChars = 0, maxPageChars = 2500 } = {}) {
   if (!cloudConfigured) return null;
   const path = !report
-    ? "Chrome's on-device model is used when it is available; otherwise Google's Firebase AI Logic in the cloud is used."
+    ? "You turned on Allow cloud AI. Chrome's on-device model is used when it is available; otherwise Google's Firebase AI Logic in the cloud is used."
     : report.languageModel === "available"
-      ? "Chrome's on-device model is used first; Google's Firebase AI Logic in the cloud is used if it fails."
-      : "On-device AI is not available here, so drafting would go to Google's Firebase AI Logic in the cloud.";
+      ? "You turned on Allow cloud AI. Chrome's on-device model is used first; Google's Firebase AI Logic in the cloud is used if it fails."
+      : "You turned on Allow cloud AI. On-device AI is not available here, so drafting would go to Google's Firebase AI Logic in the cloud.";
   const page = pageChars > 0
     ? `an excerpt of this page's text (${Math.min(pageChars, maxPageChars)} of up to ${maxPageChars} characters)`
     : "no page text (this page has none to send)";
-  return `${path} Drafting essay answers sends, for each question, ${page}, the question itself, and the vault facts used for the draft (your bio, work, education and profile links). They can leave this device.`;
+  return `${path} One Send covers every essay question on the page. Drafting sends one request per question, each with ${page}, the question itself, and the vault facts used for the draft (your bio, work, education and profile links). They can leave this device.`;
 }
 
 // Run Test Prompt sends the typed prompt (and the saved guidance lines added to it) to the model.
 export function promptRunCloudNotice(report, { cloudConfigured = false } = {}) {
   if (!cloudConfigured) return null;
   const path = !report
-    ? "Chrome's on-device model is used when it is available; otherwise Google's Firebase AI Logic in the cloud is used."
+    ? "You turned on Allow cloud AI. Chrome's on-device model is used when it is available; otherwise Google's Firebase AI Logic in the cloud is used."
     : report.languageModel === "available"
-      ? "Chrome's on-device model is used first; Google's Firebase AI Logic in the cloud is used if it fails."
-      : "On-device AI is not available here, so this prompt would go to Google's Firebase AI Logic in the cloud.";
+      ? "You turned on Allow cloud AI. Chrome's on-device model is used first; Google's Firebase AI Logic in the cloud is used if it fails."
+      : "You turned on Allow cloud AI. On-device AI is not available here, so this prompt would go to Google's Firebase AI Logic in the cloud.";
   return `${path} Running this test sends the prompt you typed and your saved guidance lines to the model, so they can leave this device.`;
 }
 
