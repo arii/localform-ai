@@ -512,3 +512,17 @@ ticked, via `chrome.tabs.sendMessage(tabId, CAPTURE_PAGE_SNAPSHOT)` in frame 0,
 covered by the existing `<all_urls>` host permission (no `tabs` permission
 needed). Answers are never written to the vault; Save answer as fact calls
 `queueVerifiedDeltas`, which sends `delta:queue` to the service worker.
+
+## Cloud is opt-in
+
+`createHybridPromptSession` and `buildHybridParams` require an explicit boolean
+`allowCloud` and throw otherwise. With `allowCloud` false the mode is
+`ONLY_ON_DEVICE` and no `inCloudParams` are passed. The bundled Firebase SDK
+goes to the cloud in any mode when Chrome has no `LanguageModel` global, so
+`assertNoCloudLeak()` throws before the SDK is called in that case. With
+`allowCloud` true the mode is `PREFER_ON_DEVICE` with `inCloudParams`
+(`gemini-3.5-flash-lite`, `maxOutputTokens` 4096 at model and request level).
+The side panel stores the choice as `cloudOptIn` in `chrome.storage.local`; each
+cloud send still shows a consent notice. Auto-Fill makes one request per essay
+field, and a failed field is reported in the review list without discarding the
+other drafts.
