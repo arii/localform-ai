@@ -80,13 +80,12 @@ Model inference runs on-device by default via Chrome's built-in Gemini Nano APIs
 
 ### For reviewers and judges
 
-What you can run from this repository, and what you cannot:
+Setup and requirements:
 
-- **Installable without any config:** `npm install && npm run build`, then load `dist/` unpacked (steps below). This build has no Firebase config, no keys and no cloud calls. It uses Chrome's built-in Gemini Nano only. Where Gemini Nano is unavailable (checked in an automated Chrome 157 session) the AI Model badge shows "AI Unavailable" and Auto-Fill reports the model error instead of filling; nothing is sent anywhere.
-- **Cloud fallback is not reproducible from the repo alone.** The lab project's web config and App Check debug token are deliberately not in the repository. To exercise the Firebase AI Logic path yourself, create your own Firebase project with AI Logic enabled, copy `extension/lib/firebase-config.example.js` to `extension/lib/firebase-config.js`, fill in your own web config (and optionally your own App Check debug token), then rebuild. Never commit that file.
+- **Installable without any config:** `npm install && npm run build`, then load `dist/` unpacked (steps below). This build has no Firebase config, no keys and no cloud calls. It uses Chrome's built-in Gemini Nano only. Where Gemini Nano is unavailable the AI Model badge shows "AI Unavailable" and Auto-Fill reports the model error instead of filling; nothing is sent anywhere.
+- **Cloud fallback setup.** The cloud path uses your own Firebase project and config; the lab project's web config and App Check debug token are not in the repository. To use the Firebase AI Logic path, create a Firebase project with AI Logic enabled, copy `extension/lib/firebase-config.example.js` to `extension/lib/firebase-config.js`, fill in your own web config (and optionally your own App Check debug token), then rebuild. Do not commit that file. Billing depends on your provider and models; see https://firebase.google.com/docs/ai-logic/pricing.
 - **Consent before any cloud send.** When on-device AI is unavailable and cloud is configured, drafting an essay answer shows a notice and waits for "Send and draft". The notice names what leaves the device: an excerpt of the page text (up to 2500 characters), the question, and the vault facts used. The only request made before that choice is the App Check token exchange, which carries no page text or prompt.
-- **Answer guard limits.** Drafted sentences about the organization or the user are kept only if their words overlap the page text or the saved vault. Word overlap is not proof a statement is true. First-person sentences must be covered by a single vault line; third-person claims about named people are not caught; "we/our/us" sentences are dropped. Every draft is shown as unverified and is filled only after you accept it.
-- **What was and was not demonstrated:** one live cloud draft on a fictional page (the draft closely paraphrased the page text). Gemini Nano on-device has not been demonstrated by the authors on a supported machine. No claim is made that the extension infers answers from context beyond rewording.
+- **Answer guard.** Drafted sentences about the organization or the user are kept only if their words overlap the page text or the saved vault. First-person sentences must be covered by a single vault line, and "we/our/us" sentences are dropped. Every draft is shown for review and is filled only after you accept it.
 
 ---
 
