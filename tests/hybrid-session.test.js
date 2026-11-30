@@ -48,7 +48,7 @@ function fakeFirebase() {
     CustomProvider: class { constructor(o) { this.o = o; } },
     getAI: vi.fn(() => ({})),
     GoogleAIBackend: class {},
-    InferenceMode: { PREFER_ON_DEVICE: "PREFER_ON_DEVICE" },
+    InferenceMode: { PREFER_ON_DEVICE: "PREFER_ON_DEVICE", ONLY_ON_DEVICE: "ONLY_ON_DEVICE" },
     getGenerativeModel,
     __model: model
   };
@@ -97,20 +97,20 @@ describe("createHybridPromptSession", () => {
 
   it("returns null when no local config file exists", async () => {
     loadFirebaseConfig.mockResolvedValue(null);
-    expect(await createHybridPromptSession()).toBeNull();
+    expect(await createHybridPromptSession({ allowCloud: true })).toBeNull();
     expect(loadFirebaseBundle).not.toHaveBeenCalled();
   });
 
   it("returns null for a placeholder config", async () => {
     loadFirebaseConfig.mockResolvedValue({ firebaseConfig: { apiKey: "", projectId: "", appId: "" } });
-    expect(await createHybridPromptSession()).toBeNull();
+    expect(await createHybridPromptSession({ allowCloud: true })).toBeNull();
     expect(loadFirebaseBundle).not.toHaveBeenCalled();
   });
 
   it("returns null when the bundle is missing", async () => {
     loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG });
     loadFirebaseBundle.mockRejectedValue(new Error("no vendor bundle"));
-    expect(await createHybridPromptSession()).toBeNull();
+    expect(await createHybridPromptSession({ allowCloud: true })).toBeNull();
   });
 
   it("initializes Firebase with App Check debug token and PREFER_ON_DEVICE", async () => {
@@ -118,7 +118,7 @@ describe("createHybridPromptSession", () => {
     loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG, appCheckDebugToken: "tok-1" });
     loadFirebaseBundle.mockResolvedValue(firebase);
 
-    const session = await createHybridPromptSession({ systemPrompt: "SYS" });
+    const session = await createHybridPromptSession({ systemPrompt: "SYS", allowCloud: true });
     expect(session).not.toBeNull();
     expect(self.FIREBASE_APPCHECK_DEBUG_TOKEN).toBe("tok-1");
     expect(firebase.initializeApp).toHaveBeenCalledWith(VALID_CONFIG);
@@ -130,7 +130,7 @@ describe("createHybridPromptSession", () => {
         onDeviceParams: {
           createOptions: { initialPrompts: [{ role: "system", content: [{ type: "text", value: "SYS" }] }] }
         },
-        inCloudParams: { model: "gemini-3.5-flash-lite", systemInstruction: "SYS" }
+        inCloudParams: { model: "gemini-3.5-flash-lite", generationConfig: { maxOutputTokens: 4096 }, systemInstruction: "SYS" }
       })
     );
     // No ignored top-level systemInstruction (SDK 12.19 drops it with a warning).
@@ -143,8 +143,8 @@ describe("createHybridPromptSession", () => {
     const firebase = fakeFirebase();
     loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG });
     loadFirebaseBundle.mockResolvedValue(firebase);
-    await createHybridPromptSession();
-    await createHybridPromptSession();
+    await createHybridPromptSession({ allowCloud: true });
+    await createHybridPromptSession({ allowCloud: true });
     expect(firebase.initializeApp).toHaveBeenCalledTimes(1);
   });
 
@@ -152,7 +152,7 @@ describe("createHybridPromptSession", () => {
     const firebase = fakeFirebase();
     loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG });
     loadFirebaseBundle.mockResolvedValue(firebase);
-    const session = await createHybridPromptSession();
+    const session = await createHybridPromptSession({ allowCloud: true });
 
     const text = await session.prompt("fill this", { responseConstraint: SUGGESTION_SCHEMA });
     expect(text).toBe('{"ok":true}');
@@ -167,7 +167,7 @@ describe("createHybridPromptSession", () => {
     const firebase = fakeFirebase();
     loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG });
     loadFirebaseBundle.mockResolvedValue(firebase);
-    const session = await createHybridPromptSession();
+    const session = await createHybridPromptSession({ allowCloud: true });
     await session.prompt("plain");
     expect(firebase.__model.generateContent).toHaveBeenCalledWith("plain");
   });
@@ -176,7 +176,7 @@ describe("createHybridPromptSession", () => {
     const firebase = fakeFirebase();
     loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG });
     loadFirebaseBundle.mockResolvedValue(firebase);
-    const session = await createHybridPromptSession();
+    const session = await createHybridPromptSession({ allowCloud: true });
     let out = "";
     for await (const chunk of session.promptStreaming("hi")) out += chunk;
     expect(out).toBe("hello");
@@ -187,7 +187,7 @@ describe("createHybridPromptSession", () => {
     const firebase = fakeFirebase();
     loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG });
     loadFirebaseBundle.mockResolvedValue(firebase);
-    const session = await createHybridPromptSession();
+    const session = await createHybridPromptSession({ allowCloud: true });
     session.destroy();
     expect(session.destroyed).toBe(true);
   });
@@ -196,7 +196,7 @@ describe("createHybridPromptSession", () => {
     const firebase = fakeFirebase();
     loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG });
     loadFirebaseBundle.mockResolvedValue(firebase);
-    const session = await createHybridPromptSession({ systemPrompt: "SYS" });
+    const session = await createHybridPromptSession({ systemPrompt: "SYS", allowCloud: true });
     expect(firebase.getGenerativeModel).toHaveBeenCalledTimes(1); // default model
 
     await session.prompt("fill this", { responseConstraint: SUGGESTION_SCHEMA });
@@ -217,19 +217,88 @@ describe("createHybridPromptSession", () => {
     firebase.__model.initializeDeviceModel.mockReturnValue(Promise.reject(new Error("no nano here")));
     loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG });
     loadFirebaseBundle.mockResolvedValue(firebase);
-    const session = await createHybridPromptSession();
+    const session = await createHybridPromptSession({ allowCloud: true });
     expect(session).not.toBeNull();
     await new Promise((r) => setTimeout(r, 0)); // let the rejection settle through our catch
   });
 
   it("buildHybridParams keeps the cloud default model and omits empty legs", () => {
-    const firebase = { InferenceMode: { PREFER_ON_DEVICE: "PREFER_ON_DEVICE" } };
-    expect(buildHybridParams(firebase, {})).toEqual({
+    const firebase = { InferenceMode: { PREFER_ON_DEVICE: "PREFER_ON_DEVICE", ONLY_ON_DEVICE: "ONLY_ON_DEVICE" } };
+    expect(buildHybridParams(firebase, { allowCloud: true })).toEqual({
       mode: "PREFER_ON_DEVICE",
-      inCloudParams: { model: "gemini-3.5-flash-lite" } // always explicit: the SDK's built-in default is stale for new projects
+      inCloudParams: { model: "gemini-3.5-flash-lite", generationConfig: { maxOutputTokens: 4096 } } // always explicit: the SDK's built-in default is stale for new projects
     });
-    const withSys = buildHybridParams(firebase, { systemPrompt: "SYS" });
-    expect(withSys.inCloudParams).toEqual({ model: "gemini-3.5-flash-lite", systemInstruction: "SYS" });
+    const withSys = buildHybridParams(firebase, { systemPrompt: "SYS", allowCloud: true });
+    expect(withSys.inCloudParams).toEqual({ model: "gemini-3.5-flash-lite", generationConfig: { maxOutputTokens: 4096 }, systemInstruction: "SYS" });
     expect(withSys.onDeviceParams.promptOptions).toBeUndefined();
+  });
+});
+
+describe("cloud is opt-in", () => {
+  it("buildHybridParams without allowCloud is ONLY_ON_DEVICE and builds no cloud leg", () => {
+    const firebase = { InferenceMode: { PREFER_ON_DEVICE: "PREFER_ON_DEVICE", ONLY_ON_DEVICE: "ONLY_ON_DEVICE" } };
+    const params = buildHybridParams(firebase, { systemPrompt: "SYS", allowCloud: false });
+    expect(params.mode).toBe("ONLY_ON_DEVICE");
+    expect(params.inCloudParams).toBeUndefined();
+    expect(params.onDeviceParams.createOptions.initialPrompts[0].content[0].value).toBe("SYS");
+  });
+
+  it("buildHybridParams and createHybridPromptSession fail loudly when allowCloud is not a boolean", async () => {
+    const firebase = { InferenceMode: { PREFER_ON_DEVICE: "P", ONLY_ON_DEVICE: "O" } };
+    expect(() => buildHybridParams(firebase, {})).toThrow(/allowCloud/);
+    await expect(createHybridPromptSession({})).rejects.toThrow(/allowCloud/);
+  });
+
+  it("a session created with allowCloud false never asks the SDK for a cloud leg", async () => {
+    const firebase = fakeFirebase();
+    loadFirebaseBundle.mockResolvedValue(firebase);
+    loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG });
+    const session = await createHybridPromptSession({ systemPrompt: "SYS", allowCloud: false });
+    expect(session.allowCloud).toBe(false);
+    const params = firebase.getGenerativeModel.mock.calls[0][1];
+    expect(params.mode).toBe("ONLY_ON_DEVICE");
+    expect(params.inCloudParams).toBeUndefined();
+  });
+
+  it("with cloud off and no Prompt API, prompt and promptStreaming refuse before the SDK is called", async () => {
+    const firebase = fakeFirebase();
+    loadFirebaseBundle.mockResolvedValue(firebase);
+    loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG });
+    const had = Object.getOwnPropertyDescriptor(globalThis, "LanguageModel");
+    delete globalThis.LanguageModel;
+    try {
+      const session = await createHybridPromptSession({ allowCloud: false });
+      await expect(session.prompt("hi")).rejects.toThrow(/nothing was sent/);
+      await expect((async () => { for await (const _ of session.promptStreaming("hi")) { /* drain */ } })()).rejects.toThrow(/nothing was sent/);
+      expect(firebase.__model.generateContent).not.toHaveBeenCalled();
+      expect(firebase.__model.generateContentStream).not.toHaveBeenCalled();
+    } finally {
+      if (had) Object.defineProperty(globalThis, "LanguageModel", had);
+    }
+  });
+
+  it("with cloud on and no Prompt API, the SDK is reached (cloud is the user's choice)", async () => {
+    const firebase = fakeFirebase();
+    loadFirebaseBundle.mockResolvedValue(firebase);
+    loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG });
+    const session = await createHybridPromptSession({ allowCloud: true });
+    await session.prompt("hi");
+    expect(firebase.__model.generateContent).toHaveBeenCalled();
+  });
+
+  it("with cloud off, a failed prompt says nothing was sent and how to turn cloud on", async () => {
+    const firebase = fakeFirebase();
+    firebase.__model.generateContent.mockRejectedValue(new Error("on-device model unavailable"));
+    loadFirebaseBundle.mockResolvedValue(firebase);
+    loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG });
+    globalThis.LanguageModel = {};
+    const session = await createHybridPromptSession({ allowCloud: false });
+    try {
+      await expect(session.prompt("hi")).rejects.toThrow();
+    } finally {
+      delete globalThis.LanguageModel;
+    }
+    expect(session.lastError).toMatch(/nothing was sent/);
+    expect(session.lastError).toMatch(/Allow cloud AI/);
   });
 });

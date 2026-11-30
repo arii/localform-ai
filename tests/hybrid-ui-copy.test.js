@@ -13,7 +13,7 @@ const js = fs.readFileSync(path.join(here, "..", "extension", "sidepanel.js"), "
 describe("hybrid UI copy", () => {
   it("does not claim exclusively on-device processing", () => {
     expect(html.includes("Runs 100% on-device")).toBe(false);
-    expect(html).toContain("hybrid: on-device first, cloud fallback");
+    expect(html).toContain("Cloud is off by default");
   });
 
   it("has a hidden hybrid-mode line shown only when Firebase is configured", () => {

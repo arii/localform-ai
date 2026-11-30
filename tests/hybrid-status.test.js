@@ -43,7 +43,7 @@ function makeFakeFirebase({ appCheckThrows = false } = {}) {
     CustomProvider: class { constructor(o) { this.o = o; } },
     getAI: vi.fn(() => ({})),
     GoogleAIBackend: class {},
-    InferenceMode: { PREFER_ON_DEVICE: "PREFER_ON_DEVICE" },
+    InferenceMode: { PREFER_ON_DEVICE: "PREFER_ON_DEVICE", ONLY_ON_DEVICE: "ONLY_ON_DEVICE" },
     getGenerativeModel: vi.fn(() => model),
     __model: model
   };
@@ -59,7 +59,7 @@ describe("getHybridStatus", () => {
   it("reports appCheckActive false when initializeAppCheck throws", async () => {
     loadFirebaseBundle.mockResolvedValue(makeFakeFirebase({ appCheckThrows: true }));
     loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG, appCheckDebugToken: "tok" });
-    const hybrid = await createHybridPromptSession(VALID_CONFIG);
+    const hybrid = await createHybridPromptSession({ allowCloud: true });
     expect(hybrid).not.toBeNull();
     expect(getHybridStatus().appCheckActive).toBe(false);
   });
@@ -68,7 +68,7 @@ describe("getHybridStatus", () => {
     const firebase = makeFakeFirebase();
     loadFirebaseBundle.mockResolvedValue(firebase);
     loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG, appCheckDebugToken: "tok" });
-    const hybrid = await createHybridPromptSession(VALID_CONFIG);
+    const hybrid = await createHybridPromptSession({ allowCloud: true });
     expect(hybrid).not.toBeNull();
     expect(getHybridStatus().appCheckActive).toBe(true);
     const opts = firebase.initializeAppCheck.mock.calls[0][1];
@@ -80,7 +80,7 @@ describe("getHybridStatus", () => {
     const firebase = makeFakeFirebase();
     loadFirebaseBundle.mockResolvedValue(firebase);
     loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG });
-    const hybrid = await createHybridPromptSession(VALID_CONFIG);
+    const hybrid = await createHybridPromptSession({ allowCloud: true });
     expect(hybrid).not.toBeNull();
     expect(firebase.initializeAppCheck).not.toHaveBeenCalled();
     expect(getHybridStatus().appCheckActive).toBe(false);
@@ -107,7 +107,7 @@ describe("HybridPromptSession.prompt", () => {
     const firebase = makeFakeFirebase();
     loadFirebaseBundle.mockResolvedValue(firebase);
     loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG });
-    const hybrid = await createHybridPromptSession(VALID_CONFIG);
+    const hybrid = await createHybridPromptSession({ allowCloud: true });
     const originalError = new Error("network error");
     firebase.__model.generateContent.mockRejectedValue(originalError);
     const onError = vi.fn();
@@ -122,7 +122,7 @@ describe("HybridPromptSession.prompt", () => {
 describe("createHybridPromptSession", () => {
   it("returns null without config", async () => {
     loadFirebaseConfig.mockResolvedValue(null);
-    const hybrid = await createHybridPromptSession({});
+    const hybrid = await createHybridPromptSession({ allowCloud: true });
     expect(hybrid).toBeNull();
   });
 });
