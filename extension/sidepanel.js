@@ -19,6 +19,7 @@ import {
 import { MAX_DRIVE_FILES_PER_RUN } from "./lib/drive-import.js";
 import { improvementSummary } from "./lib/improvement-summary.js";
 import { errorInfo as syncErrorInfo, formatSyncFailure } from "./lib/drive-sync.js";
+import { runFieldDraft } from "./lib/draft-field.js";
 import { INTERNALS_URL, MODEL_APIS, collapseRepeatedErrors, describeModelError, describeTaskFailure, formatModelError, makeDownloadMonitor, modelProgressState, redactSecrets } from "./lib/model-download.js";
 import { buildTraceEntry } from "./lib/trace.js";
 import { autofillButtonLabel, modelPanelView, observeView, webHostname, improveCloudNotice, autofillCloudNotice, promptRunCloudNotice, backendLabel } from "./lib/panel-state.js";
@@ -47,6 +48,8 @@ import {
 
 // Global state cache & pre-warmed AI pool
 let currentExportDoc = null;
+// Explicit user choice (AI Model tab). Cloud inference is never automatic.
+let cloudOptIn = false;
 let baseWarmSession = null;
 let promptGuidance = normalizeGuidance(null);
 
@@ -62,14 +65,23 @@ function setPromptGuidance(next) {
   }
 }
 
-chrome.storage.local.get(["promptGuidance"]).then((r) => {
+chrome.storage.local.get(["promptGuidance", "cloudOptIn"]).then((r) => {
   setPromptGuidance(r.promptGuidance);
   renderGuidanceCard();
+  cloudOptIn = r.cloudOptIn === true;
+  renderCloudOptIn();
 });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes.promptGuidance) {
     setPromptGuidance(changes.promptGuidance.newValue);
     renderGuidanceCard();
+  }
+  if (area === "local" && changes.cloudOptIn) {
+    cloudOptIn = changes.cloudOptIn.newValue === true;
+    baseWarmSession?.destroy?.();
+    baseWarmSession = null;
+    renderCloudOptIn();
+    if (lastModelReport) applyModelView(lastModelReport);
   }
   if (area === "local" && IMPROVE_KEYS.some((k) => changes[k])) renderImprovement();
   // The observer writes pendingDeltas from the service worker while the panel is
@@ -94,6 +106,7 @@ async function getClonedSession() {
   // cover letter pre-draft) take their session here, so a local Firebase config
   // must route them too, not only createPromptSession().
   const hybrid = await createHybridPromptSession({
+    allowCloud: cloudActive(),
     outputLanguage: "en",
     systemPrompt: getPrompt("system", { guidance: promptGuidance })
   }).catch((err) => {
@@ -569,10 +582,10 @@ function renderHeaderBadge(report) {
   } else if (report.languageModel === "downloadable" || report.languageModel === "downloading") {
     badge.classList.add("badge-downloadable");
     badgeText.textContent = `Nano ${report.languageModel}`;
-  } else if (cloudConfigured) {
+  } else if (cloudActive()) {
     // Configured is not proven working: stay amber until a call succeeds.
     badge.classList.add("badge-downloadable");
-    badgeText.textContent = "Cloud configured";
+    badgeText.textContent = "Cloud on (you chose)";
   } else {
     badge.classList.add("badge-unavailable");
     badgeText.textContent = "AI Unavailable";
@@ -581,14 +594,19 @@ function renderHeaderBadge(report) {
 
 let lastModelReport = null;
 let cloudConfigured = false;
+// Cloud is used only when a Firebase config exists AND the user switched it on.
+function cloudActive() {
+  return cloudConfigured && cloudOptIn;
+}
 const cloudConfigCheck = isHybridConfigured().then((on) => {
   cloudConfigured = on;
+  renderCloudOptIn();
   if (on && lastModelReport) applyModelView(lastModelReport);
 }).catch((err) => console.warn("Firebase AI Logic config check failed:", err));
 function applyModelView(report) {
   lastModelReport = report;
   renderHeaderBadge(report);
-  const view = modelPanelView(report, { cloudConfigured });
+  const view = modelPanelView(report, { cloudConfigured: cloudActive() });
   const fillBtn = document.getElementById("btn-autofill-now");
   if (fillBtn && !fillBtn.disabled) fillBtn.textContent = autofillButtonLabel(report);
   const show = (id, on) => {
@@ -629,14 +647,27 @@ function renderModelProgress(key, { state, pct, label }, errorText = "") {
   text.textContent = errorText || label;
 }
 
+function renderCloudOptIn() {
+  const row = document.getElementById("cloud-optin-row");
+  const box = document.getElementById("chk-cloud-optin");
+  if (!row || !box) return;
+  row.style.display = cloudConfigured ? "" : "none";
+  box.checked = cloudOptIn;
+}
+document.getElementById("chk-cloud-optin")?.addEventListener("change", (ev) => {
+  chrome.storage.local.set({ cloudOptIn: ev.target.checked === true });
+});
+
 // Reflect configured Firebase AI Logic hybrid mode in the panel so it is
-// never implied that all processing is on-device once cloud fallback exists.
+// never implied that all processing is on-device once the user turns cloud on.
 function showHybridModeLine(hybrid) {
   const el = document.getElementById("hybrid-mode-line");
   if (!el) return;
-  let text = "Hybrid mode active: Firebase AI Logic configured. Prompts prefer the on-device model and may fall back to cloud inference via Firebase.";
-  if (!getHybridStatus().appCheckActive) {
-    text += " App Check is not active (no debug token set), so a cloud fallback may be rejected if your Firebase project enforces it.";
+  let text = hybrid.allowCloud
+    ? "Cloud is on because you chose it. Prompts prefer the on-device model and may use cloud inference via Firebase AI Logic; each send asks first."
+    : "Firebase AI Logic is set to on-device only. Nothing is sent to the cloud unless you turn the cloud option on.";
+  if (hybrid.allowCloud && !getHybridStatus().appCheckActive) {
+    text += " App Check is not active (no debug token set), so a cloud request may be rejected if your Firebase project enforces it.";
   }
   el.textContent = text;
   el.style.display = "";
@@ -652,6 +683,7 @@ async function createPromptSession(onProgress, options = {}) {
   const sessionOptions = {
     monitor,
     ...options,
+    allowCloud: cloudActive(),
     outputLanguage: options.outputLanguage || "en"
   };
 
@@ -902,7 +934,7 @@ document.getElementById("btn-run-sandbox").addEventListener("click", async () =>
 
   box.style.display = "block";
   await cloudConfigCheck;
-  const notice = promptRunCloudNotice(lastModelReport, { cloudConfigured });
+  const notice = promptRunCloudNotice(lastModelReport, { cloudConfigured: cloudActive() });
   if (notice && !(await openConsent(notice, "Send and run"))) {
     box.textContent = "Cancelled. Nothing was sent.";
     return;
@@ -1024,7 +1056,7 @@ function closeConsent(answer) {
 }
 document.getElementById("btn-eval-run").addEventListener("click", async () => {
   await cloudConfigCheck;
-  const notice = improveCloudNotice(lastModelReport, { cloudConfigured, action: "run" });
+  const notice = improveCloudNotice(lastModelReport, { cloudConfigured: cloudActive(), action: "run" });
   if (notice && !(await openConsent(notice, "Send and run"))) {
     document.getElementById("sandbox-eval-results").textContent = "Cancelled. Nothing was sent.";
     return;
@@ -1111,7 +1143,7 @@ let improveRunning = false;
 document.getElementById("btn-eval-improve").addEventListener("click", async (event) => {
   if (improveRunning) return;
   await cloudConfigCheck;
-  const notice = improveCloudNotice(lastModelReport, { cloudConfigured });
+  const notice = improveCloudNotice(lastModelReport, { cloudConfigured: cloudActive() });
   if (notice && !(await openConsent(notice, "Send and improve"))) {
     document.getElementById("sandbox-eval-results").textContent = "Cancelled. Nothing was sent.";
     return;
@@ -1620,7 +1652,7 @@ document.getElementById("btn-autofill-now").addEventListener("click", async () =
       // Nothing is sent before this point. When cloud can be used, say what
       // leaves the browser and wait for an explicit Send.
       await cloudConfigCheck;
-      const consentNotice = autofillCloudNotice(lastModelReport, { cloudConfigured, pageChars: pageExcerpt.length });
+      const consentNotice = autofillCloudNotice(lastModelReport, { cloudConfigured: cloudActive(), pageChars: pageExcerpt.length });
       if (consentNotice) Telemetry.updateStage("[3/4] Waiting for your consent. Nothing has been sent.", 65);
       const consented = consentNotice ? await openConsent(consentNotice, "Send and draft") : true;
       if (consented) Telemetry.updateStage(writingStage, 65);
@@ -1663,11 +1695,17 @@ document.getElementById("btn-autofill-now").addEventListener("click", async () =
             }
           });
 
-          let lastLiveUpdate = 0;
-          const synthesized = await runObservablePrompt(session, prompt, {
-            label: `Tailor "${field.query}"`,
-            signal: abortSignal,
-          });
+          // One failed field must not discard the drafts that already came back
+          // (each one was a separate request). A cancel still stops the whole run.
+          const drafted = await runFieldDraft(
+            () => runObservablePrompt(session, prompt, { label: `Tailor "${field.query}"`, signal: abortSignal }),
+            abortSignal
+          );
+          if (drafted.error) {
+            suggestions.push(makeSuggestion(field, { value: "", source: "ai-draft", reason: `Draft failed: ${redactSecrets(drafted.error.message)}. Left empty.` }));
+            continue;
+          }
+          const synthesized = drafted.text;
 
           if (synthesized && synthesized.trim()) {
             // Grounding: keep only sentences supported by a vault fact line, show the
