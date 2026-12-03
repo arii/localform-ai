@@ -1,0 +1,3 @@
+# Formai v9 demo video - Remotion source
+
+Recovered source project for the LocalForm AI (Formai) v9 demo video, the cut on YouTube at https://youtu.be/liAf86oV9n0. Narrator voice is Aoede (Gemini TTS; the source speech clips are the two speech-*.wav files, final narration is public/fa8.wav), and the captions come from faster-whisper word timings (tr*.py produce the fwords*.json files). To render: `npm ci`, then the Remotion CLI against src/index9.ts (composition id "Formai", component src/formai9.tsx). rec*.mjs and sf*.mjs are the Playwright capture scripts for the live footage in public/v/. Older compositions (formai.tsx, formai8.tsx, index*.ts, sample*.tsx) and the v5/v8 plan texts are kept for reference.

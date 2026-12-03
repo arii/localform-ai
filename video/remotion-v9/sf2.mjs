@@ -1,0 +1,18 @@
+import { chromium } from "playwright";
+import { renameSync, rmSync, readdirSync } from "node:fs";
+const S={width:1280,height:720};
+const b=await chromium.launch();rmSync("public/f/sf-raw",{recursive:true,force:true});
+const c=await b.newContext({viewport:S,recordVideo:{dir:"public/f/sf-raw",size:S}});const p=await c.newPage();
+const t0=Date.now();const at=async(t)=>{const d=t*1000-(Date.now()-t0);if(d>0)await p.waitForTimeout(d)};
+await p.goto("https://arii.github.io/sf-promises/");await p.waitForTimeout(1500);const r=(Date.now()-t0)/1000;
+const A=(t)=>at(r+t);
+await A(4);
+await p.mouse.wheel(0,260);await A(10);
+await p.click('button[aria-label^="Inspect verification for 24/7"]').catch(e=>console.log("i1",e.message.slice(0,60)));await A(18);
+await p.keyboard.press("Escape");await A(19);
+await p.click('button[aria-label^="Inspect verification for 1,500"]').catch(e=>console.log("i2",e.message.slice(0,60)));await A(27);
+await p.keyboard.press("Escape");await A(28);
+await p.click("#bar-seg-broken").catch(e=>console.log("f",e.message.slice(0,60)));await A(36);
+await p.click("#btn-hero-browse").catch(()=>{});await A(44);
+console.log("ready",r);await c.close();await b.close();
+const f=readdirSync("public/f/sf-raw")[0];renameSync("public/f/sf-raw/"+f,"public/f/sf.webm");
