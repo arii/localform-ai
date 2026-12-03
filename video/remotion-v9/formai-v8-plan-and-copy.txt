@@ -1,0 +1,19 @@
+FORMAI v8 PLAN AND REVISED COPY (nothing saved on Devpost, nothing uploaded)
+Replaces the earlier approved A/B text and the v7 flow. Cloud is opt-in only, never an automatic fallback. UI words below are taken from the supplied recording (formai-open-ended-live-a05561ef.mp4); if the pending privacy patch changes any label, I will re-match before use.
+
+A) "Explain how your project meets the main technology requirement" (DRAFT FOR APPROVAL)
+LocalForm AI uses Firebase AI Logic hybrid inference for drafting open-ended form answers. Drafting stays on the device by default. Cloud drafting through Firebase AI Logic is a setting the user turns on ("Allow cloud AI when I ask", off by default), and each request shows what would leave the device and waits for the user's OK before anything is sent. Every draft appears as an unverified suggestion that is filled only when the user accepts it. In a recorded run on a live job application, a cloud draft the user accepted was filled into an open-ended question.
+
+B) "Testing instructions" (DRAFT FOR APPROVAL)
+Install, build, and load the built dist folder as an unpacked extension. The no-config build needs no Firebase setup. Cloud drafting is optional and off by default: to try it, use your own Firebase project with Firebase AI Logic enabled and copy firebase-config.example.js to firebase-config.js with your values, as the README describes, then turn on "Allow cloud AI when I ask" on the AI Model tab. Billing depends on the provider and models used (https://firebase.google.com/docs/ai-logic/pricing). The demo video shows the side panel, the consent prompt, and a drafted answer accepted into a form.
+
+VIDEO v8 (about 55 s). Audio: needs new Aoede lines from main (no spoken Ari name).
+1. [0:00-9:00 KEEP, praised opening unchanged] "Forms are tedious, and your details are personal. LocalForm AI is a Chrome extension built to help draft form answers from a profile you control."
+2. [recording 12-17 s: Auto-Fill fills the basics on the live Greenhouse form, email/phone blurred] "On a real job application, one click fills the basics from the profile you saved."
+3. [recording 17-23 s: "Waiting for your consent. Nothing has been sent." with Send and draft / Cancel; badge "Cloud on (you chose)"] "For open-ended questions, the cloud is something you turn on. Even then, each request shows what would leave your device and waits for your OK."
+4. [recording 26-44 s: drafts arrive as "AI draft, unverified" with the overlap check] "Each answer arrives as an unverified draft, checked against your own facts. Nothing goes into the form until you accept it."
+5. [recording 50-57 s: Accept and fill, then "Filled by you", essay now in the form field] "Accept one, and the answer lands in the form."
+6. [closing card, unchanged style] "LocalForm AI. Open source, MIT licensed. Built for the Firebase hybrid AI hackathon."
+Dropped: the early test-run still, the vault-only clip, the designed-flow diagram and the consent still (the live recording replaces them), and any "fallback" wording. The old AI Model panel heading "Cloud fallback is configured" (recording 6-12 s) is NOT used; if that label ships, it conflicts with the opt-in rule and the product owner should rename it.
+Not claimed: Gemini Nano running, resume or website ingestion, the extension reading the profile source. Captions: spoken word highlighted in #B0DDFF only.
+Recording facts: 1280x782, 15 fps, 57.9 s, real Greenhouse form (Locus Robotics, Forward Deployed AI Engineer), email and phone blurred in the frames I inspected (8, 12, 15, 18, 22, 26, 30, 44, 50, 56 s); I did not scan every frame, so I will do a full pass on the final render.
