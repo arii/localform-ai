@@ -1,0 +1,26 @@
+FORMAI v5: REVISED NARRATION AND SCENE ORDER (for Aoede from main; target about 50 s)
+Opening kept unchanged (Ari: "fantastic opening"). Same visual style, live no-config UI clips kept.
+
+1. [0:00-9:00] KEEP AS IS. Title card + still. Narration unchanged:
+"Forms are tedious, and your details are personal. LocalForm AI is a Chrome extension built to help draft form answers from a profile you control."
+
+2. [new, example immediately] Still of the real cloud draft, full panel, captioned "Still capture from a test run, not a live fill":
+"Here is a real example. A page asks, in your own words, what does this organization do? The extension drafted an answer from the page's own text. It is marked as an unverified AI draft, and nothing is filled until you accept it."
+
+3. [live no-config side panel recording, Vault]
+"The profile is the vault. You type in the facts you want it to know, and they stay on your device."
+
+4. [diagram, "designed flow"]
+"For drafts, it is designed to try Gemini Nano on your device first, then fall back to the cloud through Firebase AI Logic if the local model is unavailable."
+
+5. [consent still]
+"Before anything goes to the cloud, a notice shows what leaves your device and waits for your OK."
+
+6. [limits card]
+"Not demonstrated: Gemini Nano running on-device, or accepting a draft into a form field."
+
+7. [judges card + live AI Model/Export clip]
+"Judges can load the no-config build as an unpacked extension. The README explains the setup and what has been tested."
+
+Notes: every claim matches a still or live clip shown at that time. "Real example" refers to the cloud-draft still, labelled as such on screen. Scene 2 will show the full panel (question, draft, Accept and fill / Reject buttons, "0 filled"). No claim that the no-config build creates drafts.
+After main sends the new audio, I re-time captions from ASR and render v5 (about 5 minutes).
