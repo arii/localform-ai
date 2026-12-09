@@ -1,0 +1,104 @@
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
+import { chromium, expect, test } from "@playwright/test";
+
+const dist = fileURLToPath(new URL("../../dist", import.meta.url));
+const form = new URL("../fixtures/mv3-form.html", import.meta.url);
+
+test("unpacked MV3 fills from a persisted vault and reports unavailable AI without cloud traffic", async () => {
+  const html = await readFile(form);
+  const server = createServer((_, response) => {
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    response.end(html);
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const origin = "http://127.0.0.1:" + server.address().port;
+  let context;
+  try {
+    context = await chromium.launchPersistentContext("", {
+      channel: "chromium",
+      args: [
+        "--disable-extensions-except=" + dist,
+        "--load-extension=" + dist,
+        "--disable-blink-features=AIPromptAPI",
+      ],
+    });
+    const failed = [];
+    const external = [];
+    const errors = [];
+    context.on("requestfailed", request => failed.push(request.url() + " " + request.failure()?.errorText));
+    context.on("request", request => {
+      const url = new URL(request.url());
+      if (["http:", "https:"].includes(url.protocol) && url.origin !== origin) external.push(url.origin);
+    });
+    context.on("weberror", error => errors.push(error.error().message));
+    context.on("console", message => {
+      if (message.type() === "error") errors.push(message.text());
+    });
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    expect(new URL(worker.url()).protocol).toBe("chrome-extension:");
+    const panel = await context.newPage();
+    panel.setDefaultTimeout(5_000);
+    await panel.goto(new URL("sidepanel.html", worker.url()).href);
+    expect(await worker.evaluate(() => chrome.sidePanel.getPanelBehavior())).toEqual({ openPanelOnActionClick: true });
+    expect(await panel.evaluate(() => typeof LanguageModel)).toBe("undefined");
+    await expect(panel.locator("#ai-status-text")).toHaveText("AI Unavailable");
+    await panel.getByRole("button", { name: "AI Model" }).click();
+    await expect(panel.locator("#model-headline")).toHaveText("On-device AI is not available in this Chrome");
+    await expect(panel.locator("#btn-open-on-device-internals")).toBeVisible();
+    expect(await panel.evaluate(async () => (await chrome.storage.local.get("cloudOptIn")).cloudOptIn === true)).toBe(false);
+
+    await panel.getByRole("button", { name: "Vault" }).click();
+    await expect(panel.locator("#vault-count-badge")).toHaveText("0 facts");
+    await panel.locator("#add-fact-card > summary").click();
+    const facts = [
+      ["Email", "fixture@example.test", "contact"],
+      ["Project summary", "Built a local calendar export.", "professional"],
+      ["Preferred location", "Berkeley", "location"],
+      ["Preferred shift", "Evening", "preferences"],
+      ["Include workshop materials", "Yes", "preferences"],
+    ];
+    for (const [index, [key, value, category]] of facts.entries()) {
+      await panel.locator("#new-fact-key").fill(key);
+      await panel.locator("#new-fact-value").fill(value);
+      await panel.locator("#new-fact-category").selectOption(category);
+      await panel.getByRole("button", { name: "Save Fact to Vault" }).click();
+      await expect(panel.locator("#add-fact-status")).toHaveText("Fact saved.");
+      await expect(panel.locator("#vault-count-badge")).toHaveText(index === 0 ? "1 fact" : (index + 1) + " facts");
+    }
+    await panel.reload();
+    await panel.getByRole("button", { name: "Vault" }).click();
+    await expect(panel.locator("#vault-count-badge")).toHaveText("5 facts");
+    await expect(panel.locator(".vault-value-input").first()).not.toBeEmpty();
+
+    await panel.getByRole("button", { name: "Auto-Fill", exact: true }).click();
+    const target = await context.newPage();
+    await target.goto(origin);
+    await target.bringToFront();
+    await panel.locator("#btn-autofill-now").click();
+    await expect(panel.locator("#autofill-status-box")).toHaveText(/Filled 5 of 6 fields.*Essay drafting failed:.*LanguageModel.*unavailable/s);
+    await expect(target.getByRole("textbox", { name: "Email" })).toHaveValue("fixture@example.test");
+    await expect(target.getByRole("textbox", { name: "Project summary" })).toHaveValue("Built a local calendar export.");
+    await expect(target.getByRole("combobox", { name: "Preferred location" })).toHaveValue("berkeley");
+    await expect(target.getByRole("radio", { name: "Evening" })).toBeChecked();
+    await expect(target.getByRole("checkbox", { name: "Include workshop materials" })).toBeChecked();
+    await expect(target.getByRole("textbox", { name: "Why this role?" })).toHaveValue("");
+
+    await panel.locator('[data-tab="tab-observer"]').click();
+    await panel.getByText("Paste text, upload a file or import from Google Drive", { exact: true }).click();
+    await panel.locator("#source-pasted-text").fill("I built a local calendar export.");
+    await panel.getByRole("button", { name: "Learn from all" }).click();
+    await expect(panel.locator("#source-progress")).toContainText(/Learn from all failed:.*LanguageModel.*unavailable/);
+    expect(errors).toEqual([]);
+    expect(failed).toEqual([]);
+    expect(external).toEqual([]);
+  } finally {
+    await context?.close();
+    server.closeAllConnections();
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});

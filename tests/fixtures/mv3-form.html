@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>LocalForm integration form</title></head>
+<body>
+  <form>
+    <label>Email <input type="email" name="email" autocomplete="email"></label>
+    <label>Project summary <textarea name="project_summary"></textarea></label>
+    <label>Preferred location
+      <select name="preferred_location">
+        <option value="">Choose a location</option>
+        <option value="oakland">Oakland</option>
+        <option value="berkeley">Berkeley</option>
+      </select>
+    </label>
+    <fieldset>
+      <legend>Preferred shift</legend>
+      <label><input type="radio" name="preferred_shift" value="morning">Morning</label>
+      <label><input type="radio" name="preferred_shift" value="evening">Evening</label>
+    </fieldset>
+    <label><input type="checkbox" name="workshop_materials">Include workshop materials</label>
+    <label>Why this role? <textarea name="essay"></textarea></label>
+  </form>
+</body>
+</html>

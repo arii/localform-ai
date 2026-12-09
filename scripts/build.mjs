@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { emitLegacyMatcher } from './legacy-matcher.mjs';
 import { emitFirebaseBundle } from './firebase-bundle.mjs';
 
@@ -103,14 +103,25 @@ function copyRecursive(src, dest) {
 }
 
 copyRecursive(EXT_SRC, DIST_DIR);
+const firebaseConfig = path.join(DIST_DIR, "lib", "firebase-config.js");
+if (!fs.existsSync(firebaseConfig)) {
+  fs.copyFileSync(path.join(EXT_SRC, "lib", "firebase-config.example.js"), firebaseConfig);
+}
 console.log(`\n✅ Copied all extension files to: ${DIST_DIR}`);
 
 // 5. Create .zip package for deployment
 const zipPath = path.join(DIST_DIR, 'localform-ai-extension.zip');
 try {
-  execSync(
-    `python3 -c "import zipfile, os; z = zipfile.ZipFile('${zipPath}', 'w', zipfile.ZIP_DEFLATED); [z.write(os.path.join(r, f), os.path.relpath(os.path.join(r, f), '${EXT_SRC}')) for r, d, fs_list in os.walk('${EXT_SRC}') for f in fs_list]; z.close()"`
-  );
+  execFileSync("python3", ["-c", `
+from pathlib import Path
+from sys import argv
+from zipfile import ZIP_DEFLATED, ZipFile
+root, archive = map(Path, argv[1:])
+with ZipFile(archive, "w", ZIP_DEFLATED) as output:
+    for file in root.rglob("*"):
+        if file.is_file() and file != archive:
+            output.write(file, file.relative_to(root))
+`, DIST_DIR, zipPath]);
   if (fs.existsSync(zipPath)) {
     const zipStat = fs.statSync(zipPath);
     console.log(`✅ Packaged ZIP archive: ${zipPath} (${(zipStat.size / 1024).toFixed(1)} KB)`);
