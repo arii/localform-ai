@@ -6,6 +6,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "vitest run",
+    "test:e2e": "npm run build && playwright test tests/e2e",
     "test:syntax": "node --check extension/service-worker.js && node --check extension/content-script.js && node --check extension/sidepanel.js && node --check extension/lib/matcher.legacy.js",
     "eval": "node eval/run-eval.mjs",
     "check": "npm run test:syntax && npm run build"
@@ -22,6 +23,7 @@
   "author": "",
   "license": "MIT",
   "devDependencies": {
+    "@playwright/test": "1.61.1",
     "esbuild": "^0.28.2",
     "firebase": "^12.19.0",
     "happy-dom": "^21.0.4",

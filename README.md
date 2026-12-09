@@ -10,6 +10,10 @@ How it improves: after you submit, it records per field whether you kept, edited
 
 ## Developer smoke test (about five minutes)
 
+For the automated Chromium smoke test, run `npm ci`, `npx playwright install chromium`,
+then `npm run test:e2e`. It builds and loads the unpacked extension, serves a local
+form, and checks vault persistence, form filling, and behavior without the Prompt API.
+
 1. `npm run build` — validates the manifest and referenced assets, writes the ready-to-load extension to `dist/` and packages `dist/localform-ai-extension.zip`.
 2. Load `dist/` into a supported desktop Chrome (see **Loading into Google Chrome** below). Prompt API support and model readiness are separate: eligible devices may still need to download Gemini Nano before local inference works.
 3. Serve the test fixtures over HTTP (fill outcomes only record on real hostnames, not `file://`): `python3 -m http.server 8000` from the repo root, then open `http://localhost:8000/tests/fixtures/greenhouse-form.html`.

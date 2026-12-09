@@ -52,6 +52,10 @@ let currentExportDoc = null;
 let cloudOptIn = false;
 let baseWarmSession = null;
 let promptGuidance = normalizeGuidance(null);
+const PROMPT_LANGUAGES = {
+  expectedInputs: [{ type: "text", languages: ["en"] }],
+  expectedOutputs: [{ type: "text", languages: ["en"] }]
+};
 
 // Guidance is baked into the warm session's system prompt, so a change must
 // drop the warm session; the next getClonedSession() rebuilds it.
@@ -101,6 +105,32 @@ function fillSummaryText(result, derivedNotes = []) {
   return lines.join("\n");
 }
 
+function localPromptUnavailable(availability) {
+  const detail = availability === "downloadable" || availability === "downloading"
+    ? "The on-device Prompt model is not ready. Open AI Model to download it or check progress."
+    : "Prompt API (LanguageModel) is unavailable. Open AI Model for setup details.";
+  return new Error(detail);
+}
+
+async function createLocalPromptSession({ monitor, signal, systemPrompt } = {}) {
+  if (self.LanguageModel) {
+    const availability = await self.LanguageModel.availability(PROMPT_LANGUAGES);
+    if (availability === "unavailable" || (!monitor && availability !== "available")) {
+      throw localPromptUnavailable(availability);
+    }
+    return self.LanguageModel.create({
+      ...PROMPT_LANGUAGES,
+      ...(monitor ? { monitor } : {}),
+      ...(signal ? { signal } : {}),
+      ...(systemPrompt ? { initialPrompts: [{ role: "system", content: systemPrompt }] } : {})
+    });
+  }
+  if (self.ai?.languageModel) {
+    return self.ai.languageModel.create({ monitor, signal, systemPrompt, outputLanguage: "en" });
+  }
+  throw localPromptUnavailable("unavailable");
+}
+
 async function getClonedSession() {
   // Hybrid inference (#BuildHybridAI): the answer-writing paths (Stage 2 and the
   // cover letter pre-draft) take their session here, so a local Firebase config
@@ -117,31 +147,12 @@ async function getClonedSession() {
     showHybridModeLine(hybrid);
     return hybrid;
   }
-  const lmGlobal = self.LanguageModel || self.ai?.languageModel;
-  if (!lmGlobal) return null;
-  try {
-    if (!baseWarmSession) {
-      baseWarmSession = await lmGlobal.create({
-        outputLanguage: "en",
-        systemPrompt: getPrompt("system", { guidance: promptGuidance })
-      });
-    }
-    if (typeof baseWarmSession.clone === "function") {
-      try {
-        return await baseWarmSession.clone({ outputLanguage: "en" });
-      } catch {
-        return await baseWarmSession.clone();
-      }
-    }
-    return await lmGlobal.create({ outputLanguage: "en" });
-  } catch (e) {
-    baseWarmSession = null;
-    return await lmGlobal.create({ outputLanguage: "en" });
-  }
+  const systemPrompt = getPrompt("system", { guidance: promptGuidance });
+  if (!baseWarmSession) baseWarmSession = await createLocalPromptSession({ systemPrompt });
+  return typeof baseWarmSession.clone === "function"
+    ? baseWarmSession.clone()
+    : createLocalPromptSession({ systemPrompt });
 }
-
-// Pre-warm Gemini Nano on startup
-getClonedSession().catch(() => {});
 
 // Helpers
 async function getActiveTab() {
@@ -509,7 +520,7 @@ async function checkBuiltInAIStatus() {
 
   try {
     if ("LanguageModel" in self) {
-      report.languageModel = await self.LanguageModel.availability();
+      report.languageModel = await self.LanguageModel.availability(PROMPT_LANGUAGES);
     } else if (self.ai?.languageModel) {
       const cap = await self.ai.languageModel.capabilities();
       report.languageModel = cap?.available || "unavailable";
@@ -678,10 +689,10 @@ function showHybridModeLine(hybrid) {
 }
 
 async function createPromptSession(onProgress, options = {}) {
-  const monitor = makeDownloadMonitor(onProgress);
+  if (onProgress) return createLocalPromptSession({ ...options, monitor: makeDownloadMonitor(onProgress) });
+  if (!options.systemPrompt && !options.signal) return getClonedSession();
 
   const sessionOptions = {
-    monitor,
     ...options,
     allowCloud: cloudActive(),
     outputLanguage: options.outputLanguage || "en"
@@ -700,17 +711,7 @@ async function createPromptSession(onProgress, options = {}) {
     return hybrid;
   }
 
-  if (!onProgress && !options.systemPrompt) {
-    const warm = await getClonedSession();
-    if (warm) return warm;
-  }
-
-  if ("LanguageModel" in self) {
-    return await self.LanguageModel.create(sessionOptions);
-  } else if (self.ai?.languageModel) {
-    return await self.ai.languageModel.create(sessionOptions);
-  }
-  throw new Error("Prompt API (LanguageModel) not available in this browser context.");
+  return createLocalPromptSession(options);
 }
 
 // Model Bootstrap Button: downloads only models that are downloadable/downloading.
@@ -1488,6 +1489,7 @@ document.getElementById("btn-autofill-now").addEventListener("click", async () =
   btn.textContent = "Stage 1: Instant Vault Fill (<15ms)...";
 
   const abortSignal = Telemetry.startTask("[1/4] Scanning DOM for interactive inputs...", 20);
+  let draftSession;
 
   try {
     const tab = await getActiveTab();
@@ -1660,9 +1662,15 @@ document.getElementById("btn-autofill-now").addEventListener("click", async () =
         Telemetry.updateStage("[3/4] Cancelled. Nothing was sent.", 65);
         statusBox.textContent = `Stage 1 filled ${stage1Result.filledCount} fields. Essay drafting cancelled, nothing was sent.`;
       }
-      const session = consented ? await getClonedSession() : null;
+      if (consented) {
+        try {
+          draftSession = await getClonedSession();
+        } catch (err) {
+          statusBox.textContent = `${fillSummaryText(stage1Result, derivedNotes)}\n${describeTaskFailure(err, "Essay drafting")}`;
+        }
+      }
 
-      if (session) {
+      if (draftSession) {
         const portfolioUrl =
           userContextVault.find((v) => v.id === "social.portfolio" || /portfolio|website/i.test(v.key))?.value || "";
         const githubUrl =
@@ -1698,7 +1706,7 @@ document.getElementById("btn-autofill-now").addEventListener("click", async () =
           // One failed field must not discard the drafts that already came back
           // (each one was a separate request). A cancel still stops the whole run.
           const drafted = await runFieldDraft(
-            () => runObservablePrompt(session, prompt, { label: `Tailor "${field.query}"`, signal: abortSignal }),
+            () => runObservablePrompt(draftSession, prompt, { label: `Tailor "${field.query}"`, signal: abortSignal }),
             abortSignal
           );
           if (drafted.error) {
@@ -1725,23 +1733,7 @@ document.getElementById("btn-autofill-now").addEventListener("click", async () =
             }
           }
         }
-        session.destroy?.();
-
-        // Hydrate the newly synthesized essay fields
-        Telemetry.updateStage("[4/4] Hydrating Final Form on Live DOM...", 90);
-        const stage2T0 = performance.now();
-        const finalResult = await sendToActiveTab({
-          action: "HYDRATE_PAGE_FORMS",
-          document: doc,
-          options: { highlightConfidence: true, trackFill: true, fillId }
-        });
-        Telemetry.logTrace({
-          type: "HYDRATE",
-          title: "Hydrate Stage 2 Essays",
-          durationMs: performance.now() - stage2T0,
-          details: finalResult
-        });
-        statusBox.textContent = fillSummaryText(finalResult, derivedNotes);
+        statusBox.textContent = fillSummaryText(stage1Result, derivedNotes);
       }
     } else {
       statusBox.textContent = fillSummaryText(stage1Result, derivedNotes);
@@ -1756,6 +1748,7 @@ document.getElementById("btn-autofill-now").addEventListener("click", async () =
       details: redactSecrets(err.message)
     });
   } finally {
+    draftSession?.destroy?.();
     Telemetry.endTask();
     btn.disabled = false;
     btn.textContent = autofillButtonLabel(lastModelReport);
@@ -1954,6 +1947,7 @@ document.getElementById("btn-add-fact").addEventListener("click", async () => {
   const keyInput = document.getElementById("new-fact-key");
   const valInput = document.getElementById("new-fact-value");
   const catInput = document.getElementById("new-fact-category");
+  const status = document.getElementById("add-fact-status");
 
   const key = keyInput.value.trim();
   const value = valInput.value.trim();
@@ -1974,10 +1968,16 @@ document.getElementById("btn-add-fact").addEventListener("click", async () => {
     updatedAt: new Date().toISOString()
   };
 
-  await chrome.runtime.sendMessage({ type: "vault:upsert", entry });
-  keyInput.value = "";
-  valInput.value = "";
-  renderVault();
+  try {
+    const result = await chrome.runtime.sendMessage({ type: "vault:upsert", entry });
+    if (!result?.ok) throw new Error(result?.error || "No confirmation from the extension service worker.");
+    keyInput.value = "";
+    valInput.value = "";
+    status.textContent = "Fact saved.";
+    await renderVault();
+  } catch (err) {
+    status.textContent = describeTaskFailure(err, "Save fact");
+  }
 });
 
 // Drive sync (#1709): one button, one status line. The worker does the work.
@@ -2396,14 +2396,15 @@ async function renderSessionContext() {
 
 // Background speculative cover letter pre-drafter ("Pre-Hit Go")
 async function preDraftTailoredCoverLetter(ctx, vault) {
-  const session = await getClonedSession();
-  if (!session || !ctx) return;
+  if (!ctx) return;
 
   const badgeEl = document.getElementById("session-context-badge");
   if (badgeEl) badgeEl.textContent = "⚡ Pre-drafting tailored Cover Letter...";
 
+  let session;
   try {
     Telemetry.startTask(`Pre-drafting tailored response for ${ctx.organization || "target role"}...`, 35);
+    session = await getClonedSession();
 
     const portfolioUrl =
       vault.find((v) => v.id === "social.portfolio" || /portfolio|website/i.test(v.key))?.value || "";
@@ -2435,8 +2436,6 @@ async function preDraftTailoredCoverLetter(ctx, vault) {
       label: `Pre-Draft (${ctx.organization || "Job"})`,
       signal: Telemetry.activeAbortController?.signal
     });
-    session.destroy?.();
-
     if (drafted && drafted.trim().length > 40) {
       let cleanText = drafted.trim();
       // Deterministic Link Guarantee: if the vault has a portfolio URL and Nano omitted it, append a clean link line
@@ -2450,8 +2449,9 @@ async function preDraftTailoredCoverLetter(ctx, vault) {
     }
   } catch (err) {
     console.warn("Background cover letter pre-draft failed:", err);
-    if (badgeEl) badgeEl.textContent = "⚠️ Pre-draft unavailable";
+    if (badgeEl) badgeEl.textContent = describeTaskFailure(err, "Cover letter pre-draft");
   } finally {
+    session?.destroy?.();
     Telemetry.endTask();
   }
 }
@@ -2697,7 +2697,7 @@ document.getElementById("btn-capture-target-context")?.addEventListener("click",
 
     // Speculative Pre-Computation: kick off background pre-draft of tailored cover letter
     const { userContextVault = [] } = await chrome.storage.local.get(["userContextVault"]);
-    preDraftTailoredCoverLetter(targetContext, userContextVault).catch(() => {});
+    void preDraftTailoredCoverLetter(targetContext, userContextVault);
 
     setTimeout(() => {
       btn.textContent = originalText;
@@ -2903,7 +2903,7 @@ document.getElementById("btn-learn-sources")?.addEventListener("click", async ()
   const btn = document.getElementById("btn-learn-sources");
   const progress = document.getElementById("source-progress");
   if (!("LanguageModel" in self || self.ai?.languageModel)) {
-    progress.textContent = "On-device AI is not available.";
+    progress.textContent = describeTaskFailure(localPromptUnavailable("unavailable"), "Learn from all");
     return;
   }
   btn.disabled = true;
