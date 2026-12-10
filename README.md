@@ -53,7 +53,7 @@ form, and checks vault persistence, form filling, and behavior without the Promp
 
 6. **Phase 6: Form-Import++ (Autonomous 1-Click Auto-Fill)**
    - Fast deterministic pass (matching `autocomplete` standard tokens and aliases).
-   - Batch Prompt API pass ($\le 8$ fields per prompt) with **JSON Schema constrained decoding** (`responseConstraint`).
+   - Fills matching short fields from the saved vault without a model. For long-form fields with no matching saved answer, the available model drafts one answer at a time for you to review.
    - Populates page forms and applies visual confidence outlines (green $\ge 85\%$, amber $< 85\%$).
 
 7. **Phase 7: Observer (Knowledge Collector & Diff Approval Queue)**
