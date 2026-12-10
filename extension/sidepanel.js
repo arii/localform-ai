@@ -233,10 +233,10 @@ async function sendToActiveTab(payload) {
 
     return mainFrameResponse;
   } catch (err) {
-    // Auto-inject content-script.js into the main frame if the tab was open before extension reload
+    // Match the manifest's script order for tabs opened before the extension loaded.
     await chrome.scripting.executeScript({
       target: { tabId: tab.id, allFrames: false },
-      files: ["content-script.js"]
+      files: ["lib/matcher.legacy.js", "content-script.js"]
     });
     return await chrome.tabs.sendMessage(tab.id, payload, { frameId: 0 });
   }

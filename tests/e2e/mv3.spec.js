@@ -1,4 +1,5 @@
-import { readFile } from "node:fs/promises";
+import { cp, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { chromium, expect, test } from "@playwright/test";
@@ -6,7 +7,7 @@ import { chromium, expect, test } from "@playwright/test";
 const dist = fileURLToPath(new URL("../../dist", import.meta.url));
 const form = new URL("../fixtures/mv3-form.html", import.meta.url);
 
-test("unpacked MV3 fills from a persisted vault and reports unavailable AI without cloud traffic", async () => {
+async function verifyAutofill(extensionPath) {
   const html = await readFile(form);
   const server = createServer((_, response) => {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
@@ -22,8 +23,8 @@ test("unpacked MV3 fills from a persisted vault and reports unavailable AI witho
     context = await chromium.launchPersistentContext("", {
       channel: "chromium",
       args: [
-        "--disable-extensions-except=" + dist,
-        "--load-extension=" + dist,
+        "--disable-extensions-except=" + extensionPath,
+        "--load-extension=" + extensionPath,
         "--disable-blink-features=AIPromptAPI",
       ],
     });
@@ -101,4 +102,17 @@ test("unpacked MV3 fills from a persisted vault and reports unavailable AI witho
     server.closeAllConnections();
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
+}
+
+test("unpacked MV3 fills from a persisted vault and reports unavailable AI without cloud traffic",
+  () => verifyAutofill(dist));
+test("unpacked MV3 injects the matcher before autofill when the tab has no content script", async ({}, testInfo) => {
+  const extensionPath = testInfo.outputPath("extension");
+  await cp(dist, extensionPath, { recursive: true });
+  const manifestPath = join(extensionPath, "manifest.json");
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  // Reproduce an already-open tab with no receiver, without replacing the browser's scripting API.
+  delete manifest.content_scripts;
+  await writeFile(manifestPath, JSON.stringify(manifest));
+  await verifyAutofill(extensionPath);
 });
