@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LocalForm AI — Web Harness</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0b1120;
+      color: #e2e8f0;
+      overflow: hidden;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      height: 44px;
+      padding: 0 14px;
+      background: #0f172a;
+      border-bottom: 1px solid #1e293b;
+      font-size: 13px;
+    }
+    .topbar-title {
+      font-weight: 600;
+      color: #f8fafc;
+    }
+    .topbar-note {
+      color: #94a3b8;
+      font-size: 12px;
+    }
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .topbar button {
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .topbar button:hover {
+      background: #334155;
+    }
+    .workspace {
+      display: grid;
+      grid-template-columns: 1fr 420px;
+      height: calc(100% - 44px);
+    }
+    .pane {
+      height: 100%;
+      border: 0;
+      width: 100%;
+    }
+    #fixture-frame {
+      background: #ffffff;
+      border-right: 1px solid #1e293b;
+    }
+    #sidepanel-frame {
+      background: #0f172a;
+    }
+  </style>
+  <script src="/harness/chrome-shim.js" data-role="host"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <span class="topbar-title">LocalForm AI — Web Harness</span>
+      <span class="topbar-note"> · Fixture: tests/fixtures/greenhouse-form.html · No extension installed</span>
+    </div>
+    <div class="topbar-actions">
+      <button id="btn-harness-reload-form" type="button">Reload Form</button>
+      <button id="btn-harness-reset-storage" type="button">Reset Storage</button>
+    </div>
+  </header>
+  <div class="workspace">
+    <iframe id="fixture-frame" class="pane" title="Fixture Form"></iframe>
+    <iframe id="sidepanel-frame" class="pane" title="LocalForm AI Side Panel"></iframe>
+  </div>
+  <script type="module">
+    await import("/extension/service-worker.js");
+    await window.__LOCALFORM_HARNESS__.boot();
+
+    const fixtureFrame = document.getElementById("fixture-frame");
+    const panelFrame = document.getElementById("sidepanel-frame");
+
+    fixtureFrame.src = "/harness/fixture";
+    panelFrame.src = "/harness/sidepanel";
+
+    document.getElementById("btn-harness-reload-form").addEventListener("click", () => {
+      fixtureFrame.src = "/harness/fixture?t=" + Date.now();
+    });
+
+    document.getElementById("btn-harness-reset-storage").addEventListener("click", async () => {
+      await window.__LOCALFORM_HARNESS__.resetStorage();
+      await window.__LOCALFORM_HARNESS__.boot();
+      fixtureFrame.src = "/harness/fixture?t=" + Date.now();
+      panelFrame.src = "/harness/sidepanel?t=" + Date.now();
+    });
+  </script>
+</body>
+</html>

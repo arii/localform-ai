@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "harness": "node harness/server.mjs",
     "test": "vitest run",
     "test:e2e": "npm run build && playwright test tests/e2e",
-    "test:syntax": "node --check extension/service-worker.js && node --check extension/content-script.js && node --check extension/sidepanel.js && node --check extension/lib/matcher.legacy.js",
+    "test:syntax": "node --check extension/service-worker.js && node --check extension/content-script.js && node --check extension/sidepanel.js && node --check extension/lib/matcher.legacy.js && node --check harness/chrome-shim.js && node --check harness/server.mjs",
     "eval": "node eval/run-eval.mjs",
     "check": "npm run test:syntax && npm run build"
   },

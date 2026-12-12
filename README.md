@@ -21,6 +21,15 @@ form, and checks vault persistence, form filling, and behavior without the Promp
 5. Fill the form, edit one filled field to a corrected value, then submit. The Fill tab records the outcome: `Last fill: N kept, M edited, K cleared`.
 6. In the Learned section, press **Confirm** on the new quarantined mapping and fill the form again: the corrected value is used and the kept-rate over recent fills goes up.
 
+### Web-first sidepanel harness (no extension install)
+
+To run the side panel next to `tests/fixtures/greenhouse-form.html` in a plain Chrome tab without loading the MV3 extension:
+
+1. Run `npm run harness` (serves `http://127.0.0.1:4173/`, or pass `PORT=4174`).
+2. Open `http://127.0.0.1:4173/` — the fixture form sits on the left and the real `extension/sidepanel.html` sits on the right, backed by a harness-only `localStorage` shim in `harness/chrome-shim.js`.
+3. Run the same vault → observe → Auto-Fill → edit & submit → Confirm mapping → Reload Form → refill loop directly in the tab (use **Reset Storage** to clear harness state).
+4. `npm run test:e2e` verifies both the unpacked MV3 extension and this web harness end-to-end.
+
 ---
 
 ## Architecture & Phases

@@ -92,6 +92,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
   // open. Without this the queue and the "Observer (n)" tab label stayed stale
   // until the panel was reloaded, so captures looked like they never happened.
   if (area === "local" && changes.pendingDeltas) renderObserverQueue();
+  if (area === "local" && changes.fillOutcomes) renderFillStats();
+  if (area === "local" && (changes.learnedMappings || changes.learnedAliases)) renderLearned();
 });
 
 // Plain result line for the status box. The full field list is in the
