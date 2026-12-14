@@ -26,13 +26,10 @@ import { autofillButtonLabel, modelPanelView, observeView, webHostname, improveC
 import { getPrompt, guidanceChanged, fencePageText, PROMPT_IDS } from "./lib/prompts.js";
 import {
   SUGGESTION_SCHEMA,
-  appendGuidanceLine,
-  applyGuidanceEdit,
   normalizeGuidance,
   parseGuidanceSuggestions,
   proposeGuidanceRequest,
-  recordDeltaFeedback,
-  revertGuidance
+  recordDeltaFeedback
 } from "./lib/prompt-guidance.js";
 import { improveGuidance } from "./lib/self-improve.js";
 import { MAX_EVAL_CASES, casesKey, normalizeCases, removeCase, scoreOutput, suggestFromFailures, summarizeRun } from "./lib/prompt-eval.js";
@@ -1116,7 +1113,7 @@ async function runSamples() {
     accept.textContent = "Accept";
     accept.addEventListener("click", async () => {
       try {
-        await saveGuidance(appendGuidanceLine(promptGuidance, sug.promptId, sug.guidance, { source: "suggestion" }));
+        await saveGuidance({ kind: "append", target: sug.promptId, line: sug.guidance, source: "suggestion" });
         row.remove();
         out.textContent += "\nGuidance saved. Run samples again to check the effect on all samples.";
       } catch (e) {
@@ -1196,7 +1193,7 @@ async function runImprove(button) {
       }
     });
     signal.throwIfAborted();
-    if (result.guidance !== promptGuidance) await saveGuidance(result.guidance);
+    if (result.guidance !== promptGuidance) await saveGuidance({ kind: "replace", value: result.guidance });
     const pct = (n) => `${Math.round(n * 100)}%`;
     out.textContent = `Your own samples: training ${pct(result.start.train)} to ${pct(result.end.train)}. Held-out check (no-regression only, not proof of generalization): ${pct(result.start.holdout)} to ${pct(result.end.holdout)}.\n` +
       (result.rounds.map((r) => `Round ${r.round}: ${r.decision.toUpperCase()} "${r.line}" (train ${pct(r.train[0])} to ${pct(r.train[1])}, held-out ${pct(r.holdout[0])} to ${pct(r.holdout[1])}; ${r.reason})`).join("\n") || "No changes proposed.");
@@ -1232,9 +1229,15 @@ function renderGuidanceCard() {
   document.getElementById("btn-guidance-revert").disabled = promptGuidance.history.length === 0;
 }
 
-async function saveGuidance(next) {
-  setPromptGuidance(next);
-  await chrome.storage.local.set({ promptGuidance: next });
+// Guidance commits go through the worker's single-writer queue (same boundary
+// as the Drive merge), so an edit and a sync cannot interleave. The op applies
+// to the current stored value; the committed value refreshes this panel via
+// the storage listener, which also resets the warm session when it changed.
+async function saveGuidance(op) {
+  const res = await chrome.runtime.sendMessage({ type: "guidance:save", op });
+  if (!res) throw new Error("The extension background worker did not answer. Reload the extension and try again.");
+  if (!res.ok) throw new Error(res.reason || "Guidance save failed.");
+  setPromptGuidance(res.promptGuidance);
   renderGuidanceCard();
 }
 
@@ -1244,9 +1247,9 @@ async function saveGuidance(next) {
   for (const id of PROMPT_IDS) select.add(new Option(id, id));
   select.addEventListener("change", renderGuidanceCard);
   document.getElementById("btn-guidance-save").addEventListener("click", () =>
-    saveGuidance(applyGuidanceEdit(promptGuidance, select.value, document.getElementById("guidance-input").value))
+    saveGuidance({ kind: "edit", target: select.value, text: document.getElementById("guidance-input").value })
   );
-  document.getElementById("btn-guidance-revert").addEventListener("click", () => saveGuidance(revertGuidance(promptGuidance)));
+  document.getElementById("btn-guidance-revert").addEventListener("click", () => saveGuidance({ kind: "revert" }));
   document.getElementById("btn-guidance-suggest").addEventListener("click", suggestGuidanceImprovements);
 })();
 
@@ -1286,7 +1289,7 @@ async function suggestGuidanceImprovements() {
       accept.textContent = "Accept";
       accept.addEventListener("click", async () => {
         try {
-          await saveGuidance(appendGuidanceLine(promptGuidance, sug.promptId, sug.guidance, { source: "suggestion" }));
+          await saveGuidance({ kind: "append", target: sug.promptId, line: sug.guidance, source: "suggestion" });
           row.remove();
         } catch (e) {
           status.textContent = e.message;
@@ -1999,7 +2002,8 @@ syncButton.addEventListener("click", async () => {
     const res = await chrome.runtime.sendMessage({ type: "drive:sync" });
     if (!res) throw new Error("The extension background worker did not answer. Reload the extension and try again.");
     if (res.error) throw Object.assign(new Error(res.error), { info: res.errorInfo });
-    if (res.promptGuidance) await chrome.storage.local.set({ promptGuidance: res.promptGuidance });
+    // No response write: the worker persisted the merged guidance with the
+    // other sections, and the storage listener refreshes this panel from it.
     showSyncedAt(res.syncedAt);
     renderVault();
   } catch (err) {

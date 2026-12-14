@@ -75,14 +75,31 @@ describe("single-writer boundary (source guard)", () => {
     expect(written).toContain("observerDomainAllowlist");
   });
 
-  it("documents promptGuidance, deltaFeedback and profileSources as panel-owned, never worker-written", () => {
+  it("documents deltaFeedback and profileSources as panel-owned, never worker-written", () => {
     const panel = extractSetKeys(sidepanelSrc);
     const worker = extractSetKeys(workerSrc);
-    for (const key of ["promptGuidance", "deltaFeedback", "profileSources"]) {
+    for (const key of ["deltaFeedback", "profileSources"]) {
       expect(panel, `sidepanel.js sets ${key}`).toContain(key);
       expect(PROTECTED_KEYS).not.toContain(key);
       expect(worker, `service-worker.js must not set ${key}`).not.toContain(key);
     }
+  });
+
+  it("guidance is worker-owned: the panel commits ops, the worker persists in the queue", () => {
+    const panel = extractSetKeys(sidepanelSrc);
+    const worker = extractSetKeys(workerSrc);
+    // No direct panel write and no stale sync-response write (the sync block
+    // only reads status, never the guidance payload).
+    expect(panel, "sidepanel.js must not set promptGuidance").not.toContain("promptGuidance");
+    const syncBlock = sidepanelSrc.slice(
+      sidepanelSrc.indexOf('type: "drive:sync"'),
+      sidepanelSrc.indexOf("renderVault();", sidepanelSrc.indexOf('type: "drive:sync"'))
+    );
+    expect(syncBlock).not.toMatch(/promptGuidance/);
+    // The worker persists merged guidance with the other sections and serves edits.
+    expect(worker, "service-worker.js persists promptGuidance").toContain("promptGuidance");
+    expect(sidepanelSrc).toMatch(/type: "guidance:save"/);
+    expect(workerSrc).toMatch(/message\.type === "guidance:save"/);
   });
 
   it("keeps the vault/delta writes in the service worker", () => {
@@ -419,6 +436,39 @@ describe("worker mutation handler", () => {
 
     expect((await sendUpdate(listener, { type: "learning:deleteMapping", sig: "zip||text" }, panel)).ok).toBe(true);
     expect(mock.store.get("learnedMappings")).toEqual([]);
+  });
+
+  it("guidance:save edit applies to the current stored value, not a stale copy", async () => {
+    const mock = makeChromeMock();
+    // A merge the panel has not seen yet (global section from Drive).
+    mock.store.set("promptGuidance", { global: "Merged rule", perPrompt: {}, history: [] });
+    const listener = await loadWorker(mock);
+    const res = await sendUpdate(listener, { type: "guidance:save", op: { kind: "edit", target: "ask", text: "Be brief" } });
+    expect(res.ok).toBe(true);
+    expect(res.promptGuidance).toMatchObject({ global: "Merged rule", perPrompt: { ask: "Be brief" } });
+    expect(mock.store.get("promptGuidance")).toMatchObject({ global: "Merged rule", perPrompt: { ask: "Be brief" } });
+  });
+
+  it("concurrent guidance edits serialize and both survive", async () => {
+    const mock = makeChromeMock();
+    mock.store.set("promptGuidance", { global: "", perPrompt: {}, history: [] });
+    const listener = await loadWorker(mock);
+    const [a, b] = await Promise.all([
+      sendUpdate(listener, { type: "guidance:save", op: { kind: "edit", target: "global", text: "Rule A" } }),
+      sendUpdate(listener, { type: "guidance:save", op: { kind: "edit", target: "ask", text: "Rule B" } })
+    ]);
+    expect(a.ok).toBe(true);
+    expect(b.ok).toBe(true);
+    expect(mock.store.get("promptGuidance")).toMatchObject({ global: "Rule A", perPrompt: { ask: "Rule B" } });
+  });
+
+  it("guidance:save rejects an unknown op without writing", async () => {
+    const mock = makeChromeMock();
+    mock.store.set("promptGuidance", { global: "Keep", perPrompt: {}, history: [] });
+    const listener = await loadWorker(mock);
+    const res = await sendUpdate(listener, { type: "guidance:save", op: { kind: "explode" } });
+    expect(res.ok).toBe(false);
+    expect(mock.store.get("promptGuidance")).toMatchObject({ global: "Keep" });
   });
 
   it("leaves storage untouched for an unrecognized message type (same as before D3)", async () => {

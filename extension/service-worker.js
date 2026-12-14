@@ -8,6 +8,7 @@ import { deduplicateVault } from "./lib/vault.js";
 import { extractLinks, extractTitle, htmlToText, isPrivateHost } from "./lib/profile-ingest.js";
 import { fetchDriveFileText, isClientIdConfigured, listDriveFiles } from "./lib/drive-import.js";
 import { SYNC_STORAGE_KEYS, addTombstones, aliasId, buildPayload, errorInfo, mergeStates, syncWithDrive } from "./lib/drive-sync.js";
+import { appendGuidanceLine, applyGuidanceEdit, normalizeGuidance, revertGuidance } from "./lib/prompt-guidance.js";
 import { isSensitiveLabel } from "./lib/sensitive.js";
 import {
   MAX_LEARNED_LOG,
@@ -129,6 +130,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === "guidance:save") {
+    saveGuidanceOp(message.op)
+      .then((promptGuidance) => sendResponse({ ok: true, promptGuidance }))
+      .catch((err) => sendResponse({ ok: false, reason: err.message }));
+    return true;
+  }
+
   if (message.type === "drive:list" || message.type === "drive:fetch") {
     driveRequest(message)
       .then((res) => sendResponse(res))
@@ -230,31 +238,53 @@ async function driveRequest(message) {
   return fetchDriveFileText(message.fileId, deps);
 }
 
-// Drive sync (#1709): pull, then merge into local storage inside the single
-// writer queue, then push the merged payload. Network calls stay outside the
-// queue so a slow Drive never blocks vault edits.
-// promptGuidance is panel-owned, so the merged guidance goes back to the panel
-// in the response instead of being written here.
+// Drive sync (#1709, #22): pull, then merge into local storage inside the
+// single writer queue, then push the merged payload. Network calls stay
+// outside the queue so a slow Drive never blocks vault edits.
+// Guidance is persisted here in the SAME queued mutation as the other merged
+// sections: the panel never writes sync results, so a panel edit can neither
+// be overwritten by a stale sync response nor interleave with the merge.
+// Failure semantics: the local apply is the commit point. If the push fails
+// afterwards, the merged local state stays (Drive keeps the previous remote)
+// and the next sync retries from it; the panel surfaces the push-step error.
 async function driveSync() {
-  let promptGuidance = null;
   const { syncedAt } = await syncWithDrive(driveDeps(), {
     applyRemote: (remote) =>
       enqueueMutation(async () => {
         const local = await chrome.storage.local.get(SYNC_STORAGE_KEYS);
         const merged = mergeStates(local, remote);
-        promptGuidance = merged.promptGuidance;
         await writeVaultState({ userContextVault: merged.userContextVault, pendingDeltas: local.pendingDeltas || [] });
         await chrome.storage.local.set({
           learnedMappings: merged.learnedMappings,
           learnedAliases: merged.learnedAliases,
           fillOutcomes: merged.fillOutcomes,
-          syncTombstones: merged.syncTombstones
+          syncTombstones: merged.syncTombstones,
+          promptGuidance: merged.promptGuidance
         });
         return buildPayload(merged);
       })
   });
   await enqueueMutation(() => chrome.storage.local.set({ driveSyncedAt: syncedAt }));
-  return { ok: true, syncedAt, promptGuidance };
+  return { ok: true, syncedAt };
+}
+
+// Guidance edits (#22) commit through the same single-writer queue as the
+// Drive merge, so an edit and a sync can never interleave their
+// read-modify-write windows. The op applies to the CURRENT stored value, not
+// the panel's possibly stale copy, so a merged section the panel has not seen
+// yet survives the edit.
+async function saveGuidanceOp(op) {
+  return enqueueMutation(async () => {
+    const { promptGuidance: current } = await chrome.storage.local.get(["promptGuidance"]);
+    let next;
+    if (op?.kind === "edit") next = applyGuidanceEdit(current, op.target, op.text, { source: "user" });
+    else if (op?.kind === "append") next = appendGuidanceLine(current, op.target, op.line, { source: op.source || "suggestion" });
+    else if (op?.kind === "revert") next = revertGuidance(current);
+    else if (op?.kind === "replace") next = normalizeGuidance(op.value);
+    else throw new Error("Unknown guidance op");
+    await chrome.storage.local.set({ promptGuidance: next });
+    return next;
+  });
 }
 
 async function recordTombstones(kind, before, after, idOf) {
