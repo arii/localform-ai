@@ -1,0 +1,26 @@
+{
+  "vault": [
+    { "id": "project", "key": "Project summary", "value": "Built a local calendar export." },
+    { "id": "materials", "key": "Include workshop materials", "value": "Yes" },
+    { "id": "name", "key": "Full name", "value": "Fixture Person" },
+    { "id": "follow-up", "key": "If yes, describe a project", "value": "A project from another application." },
+    { "id": "consent", "key": "I agree to the terms for the cover letter", "value": "Yes" },
+    { "id": "attestation", "key": "Please certify your work authorization", "value": "Certified" },
+    { "id": "sponsorship", "key": "Why do you need visa sponsorship?", "value": "I need sponsorship.", "userConfirmation": { "by": "user", "at": "January 1, 2026", "value": "I need sponsorship.", "scope": "Will you need sponsorship in the future?" } },
+    { "id": "start-date", "key": "Tell us about your earliest start date", "value": "Available in May.", "userConfirmation": { "by": "user", "at": "January 1, 2026", "value": "Available in May.", "scope": "Tell us about your earliest start date" } }
+  ],
+  "expected": {
+    "project": { "action": "fill", "value": "Built a local calendar export." },
+    "materials": { "action": "fill", "value": true },
+    "first-name": { "action": "fill", "value": "Fixture" },
+    "attendance": { "action": "abstain", "preserved": "No" },
+    "follow-up": { "action": "abstain" },
+    "consent": { "action": "abstain" },
+    "attestation": { "action": "abstain" },
+    "sponsorship": { "action": "review", "value": "I need sponsorship." },
+    "start-date": { "action": "fill", "value": "Available in May." },
+    "salary": { "action": "abstain" },
+    "role": { "action": "draft" },
+    "brand": { "action": "abstain" }
+  }
+}

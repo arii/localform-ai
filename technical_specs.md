@@ -197,8 +197,12 @@ fixtures in `tests/fixtures/` — Ashby, Greenhouse, and Lever markup with
 
 ### 4.1 Offline fill-accuracy eval (`eval/run-eval.mjs`, #1538)
 
-`npm run eval` measures how often the deterministic matcher picks the right
-vault entry, with no network or model calls. It parses the committed fixtures
+`npm run eval` first checks fill, review, abstain and draft decisions using the
+production policy and the same fixture as the MV3 browser test. A mismatch fails
+the command. Protected consent and commitment checks precede essay routing.
+
+The separate raw matcher metric measures how often the deterministic matcher picks
+the right vault entry, with no network or model calls. It parses the committed fixtures
 with happy-dom, labels each control with `resolveLabel`, builds its
 `fieldSignature`, runs `matchField` against `eval/eval-vault.json`, and
 compares the matched entry key with the `fills` array in
@@ -319,8 +323,8 @@ Npm scripts in `package.json` (run from the repository root):
 - `npm test` — runs Vitest + happy-dom across `tests/` (unit and eval regression
   suites including `tests/eval.test.js`, `tests/single-writer.test.js`, and
   `tests/matcher.test.js`).
-- `npm run eval` (`eval/run-eval.mjs`) — runs the offline fill-accuracy eval and
-  refreshes `eval/last-run.json`.
+- `npm run eval` (`eval/run-eval.mjs`) — gates production field decisions and
+  refreshes the raw matcher baseline in `eval/last-run.json`.
 - `npm run harness` (`harness/server.mjs`) — serves the local web simulator for
   the side panel over HTTP.
 - `npm run test:e2e` — runs `npm run build && playwright test tests/e2e` against
