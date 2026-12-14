@@ -1115,7 +1115,7 @@ async function runSamples() {
     accept.textContent = "Accept";
     accept.addEventListener("click", async () => {
       try {
-        await saveGuidance(appendGuidanceLine(promptGuidance, sug.promptId, sug.guidance, { source: "suggestion" }));
+        await saveGuidance({ op: "append", promptId: sug.promptId, text: sug.guidance, source: "suggestion" });
         row.remove();
         out.textContent += "\nGuidance saved. Run samples again to check the effect on all samples.";
       } catch (e) {
@@ -1231,10 +1231,15 @@ function renderGuidanceCard() {
   document.getElementById("btn-guidance-revert").disabled = promptGuidance.history.length === 0;
 }
 
-async function saveGuidance(next) {
-  setPromptGuidance(next);
-  await chrome.storage.local.set({ promptGuidance: next });
+async function saveGuidance(nextOrOp) {
+  const payload = nextOrOp && typeof nextOrOp === "object" && nextOrOp.op
+    ? { type: "guidance:save", ...nextOrOp }
+    : { type: "guidance:save", guidance: nextOrOp };
+  const res = await chrome.runtime.sendMessage(payload);
+  if (!res || res.error) throw new Error(res?.error || "Could not save prompt guidance");
+  setPromptGuidance(res.promptGuidance);
   renderGuidanceCard();
+  return res.promptGuidance;
 }
 
 (function initGuidanceCard() {
@@ -1243,9 +1248,9 @@ async function saveGuidance(next) {
   for (const id of PROMPT_IDS) select.add(new Option(id, id));
   select.addEventListener("change", renderGuidanceCard);
   document.getElementById("btn-guidance-save").addEventListener("click", () =>
-    saveGuidance(applyGuidanceEdit(promptGuidance, select.value, document.getElementById("guidance-input").value))
+    saveGuidance({ op: "edit", target: select.value, text: document.getElementById("guidance-input").value, source: "user" })
   );
-  document.getElementById("btn-guidance-revert").addEventListener("click", () => saveGuidance(revertGuidance(promptGuidance)));
+  document.getElementById("btn-guidance-revert").addEventListener("click", () => saveGuidance({ op: "revert" }));
   document.getElementById("btn-guidance-suggest").addEventListener("click", suggestGuidanceImprovements);
 })();
 
@@ -1285,7 +1290,7 @@ async function suggestGuidanceImprovements() {
       accept.textContent = "Accept";
       accept.addEventListener("click", async () => {
         try {
-          await saveGuidance(appendGuidanceLine(promptGuidance, sug.promptId, sug.guidance, { source: "suggestion" }));
+          await saveGuidance({ op: "append", promptId: sug.promptId, text: sug.guidance, source: "suggestion" });
           row.remove();
         } catch (e) {
           status.textContent = e.message;
@@ -1915,7 +1920,6 @@ syncButton.addEventListener("click", async () => {
     const res = await chrome.runtime.sendMessage({ type: "drive:sync" });
     if (!res) throw new Error("The extension background worker did not answer. Reload the extension and try again.");
     if (res.error) throw Object.assign(new Error(res.error), { info: res.errorInfo });
-    if (res.promptGuidance) await chrome.storage.local.set({ promptGuidance: res.promptGuidance });
     showSyncedAt(res.syncedAt);
     renderVault();
   } catch (err) {

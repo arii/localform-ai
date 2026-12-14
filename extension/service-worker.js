@@ -8,6 +8,7 @@ import { deduplicateVault } from "./lib/vault.js";
 import { extractLinks, extractTitle, htmlToText, isPrivateHost } from "./lib/profile-ingest.js";
 import { fetchDriveFileText, isClientIdConfigured, listDriveFiles } from "./lib/drive-import.js";
 import { SYNC_STORAGE_KEYS, addTombstones, aliasId, buildPayload, errorInfo, mergeStates, syncWithDrive } from "./lib/drive-sync.js";
+import { appendGuidanceLine, applyGuidanceEdit, normalizeGuidance, revertGuidance } from "./lib/prompt-guidance.js";
 import { isSensitiveLabel } from "./lib/sensitive.js";
 import {
   MAX_LEARNED_LOG,
@@ -129,6 +130,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === "guidance:save") {
+    savePromptGuidance(message)
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ error: err.message }));
+    return true;
+  }
+
   if (message.type === "drive:list" || message.type === "drive:fetch") {
     driveRequest(message)
       .then((res) => sendResponse(res))
@@ -230,31 +238,52 @@ async function driveRequest(message) {
   return fetchDriveFileText(message.fileId, deps);
 }
 
-// Drive sync (#1709): pull, then merge into local storage inside the single
-// writer queue, then push the merged payload. Network calls stay outside the
-// queue so a slow Drive never blocks vault edits.
-// promptGuidance is panel-owned, so the merged guidance goes back to the panel
-// in the response instead of being written here.
+// Drive sync (#1709, #22): pull, then merge all synced sections (including
+// promptGuidance) into local storage inside the single-writer queue, then push
+// the merged payload. Network calls stay outside the queue so a slow Drive
+// never blocks local edits. If the pull/merge commits locally and the push
+// fails (or the panel closes), all merged local sections remain persisted
+// together while driveSyncedAt is left unchanged for the next sync retry.
 async function driveSync() {
-  let promptGuidance = null;
   const { syncedAt } = await syncWithDrive(driveDeps(), {
     applyRemote: (remote) =>
       enqueueMutation(async () => {
         const local = await chrome.storage.local.get(SYNC_STORAGE_KEYS);
         const merged = mergeStates(local, remote);
-        promptGuidance = merged.promptGuidance;
         await writeVaultState({ userContextVault: merged.userContextVault, pendingDeltas: local.pendingDeltas || [] });
         await chrome.storage.local.set({
           learnedMappings: merged.learnedMappings,
           learnedAliases: merged.learnedAliases,
           fillOutcomes: merged.fillOutcomes,
-          syncTombstones: merged.syncTombstones
+          syncTombstones: merged.syncTombstones,
+          promptGuidance: merged.promptGuidance
         });
         return buildPayload(merged);
       })
   });
   await enqueueMutation(() => chrome.storage.local.set({ driveSyncedAt: syncedAt }));
-  return { ok: true, syncedAt, promptGuidance };
+  return { ok: true, syncedAt };
+}
+
+// Single-writer boundary for promptGuidance (#22): shares enqueueMutation with
+// driveSync so local guidance edits and Drive merges never interleave or
+// overwrite a newer edit with a stale sync response.
+function savePromptGuidance(msg) {
+  return enqueueMutation(async () => {
+    const { promptGuidance: current } = await chrome.storage.local.get(["promptGuidance"]);
+    let next;
+    if (msg.op === "edit") {
+      next = applyGuidanceEdit(current, msg.target, msg.text, { source: msg.source || "user" });
+    } else if (msg.op === "append") {
+      next = appendGuidanceLine(current, msg.promptId, msg.text, { source: msg.source || "suggestion" });
+    } else if (msg.op === "revert") {
+      next = revertGuidance(current);
+    } else {
+      next = normalizeGuidance(msg.guidance);
+    }
+    await chrome.storage.local.set({ promptGuidance: next });
+    return { ok: true, promptGuidance: next };
+  });
 }
 
 async function recordTombstones(kind, before, after, idOf) {
