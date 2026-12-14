@@ -3,14 +3,17 @@
 // ============================================================================
 // The extension runs hybrid inference through Firebase AI Logic: on-device
 // Gemini Nano (Chrome Prompt API) first. Cloud is used only after the user turns on Allow cloud AI, and then goes
-// through the Gemini Developer API (free tier, no billing required).
+// through the Firebase AI Logic cloud backend configured below. Billing depends on the provider and model you
+// choose — verify current pricing in the console. The extension caps every cloud response (see
+// CLOUD_MAX_OUTPUT_TOKENS) as a spend guard; a cap is not evidence of price or available credit.
 //
 // SETUP (about 5 minutes):
 //   1. Copy this file to `firebase-config.js` in this same directory.
 //      That file is gitignored and must never be committed.
 //   2. In the Firebase console (https://console.firebase.google.com), create
 //      a project, then go to AI Services > AI Logic > Get started and choose
-//      the "Gemini Developer API" provider (no-cost).
+//      a provider. Check that provider's current pricing first: free tiers
+//      change, and nothing in this repo verifies them.
 //   3. Register a Web app in the project and paste its config values below.
 //   4. Firebase may enforce App Check for AI Logic on new projects. This build
 //      has no attestation provider. It activates App Check only when

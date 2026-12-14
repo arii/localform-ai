@@ -187,3 +187,11 @@ describe("who a claim is about", () => {
     expect(supportedSentences("I am a robot perception engineer.", vault).kept.length).toBe(1);
   });
 });
+
+describe("cloud setup docs (static)", () => {
+  const example = readFileSync(join(import.meta.dirname, "../extension/lib/firebase-config.example.js"), "utf8");
+  it("never promises free or no-cost cloud", () => {
+    expect(example).not.toMatch(/free tier, no billing required|provider \(no-cost\)/i);
+    expect(example).toMatch(/Billing depends on the provider and model/);
+  });
+});
