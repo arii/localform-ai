@@ -137,7 +137,9 @@ npm run build:preview
 npm run eval
 ```
 
-`npm run eval` runs the shared matcher over the Ashby, Greenhouse and Lever fixtures plus synthetic ambiguous (billing vs shipping), mismatched-control, multi-step and abstain fixtures against a sample vault (`eval/eval-vault.json`). It scores correct fill, wrong fill, correct abstain and wrong abstain, and prints accuracy per fixture, per case type and in total. It makes no network or model calls. `npm test` fails if accuracy drops below the committed `eval/last-run.json`; after an intended improvement, rerun `npm run eval` and commit the new file.
+`npm run eval` checks the same field decisions used by the extension: fill, review, abstain or draft. It fails on a decision or value mismatch. The packaged Chromium test uses the same fixture and expectations. Inactive follow-ups and existing values are handled first; consent and commitment checks then take precedence over essay routing. A draft is not an automatic fill.
+
+The separately labeled raw matcher score covers the Ashby, Greenhouse and Lever fixtures plus synthetic ambiguous (billing vs shipping), mismatched-control, multi-step and abstain fixtures against `eval/eval-vault.json`. It measures matching, not autofill behavior. The eval makes no network or model calls. `npm test` checks the raw matcher baseline in `eval/last-run.json`; after an intended matcher improvement, rerun `npm run eval` and commit the updated baseline.
 
 `npm run build` validates `manifest.json`, checks all referenced scripts and icons, outputs the ready-to-load developer extension in `dist/`, and packages `dist/localform-ai-extension.zip` using Node's built-in `zlib` (no Python or external `zip` binary required; fails loudly on error).
 

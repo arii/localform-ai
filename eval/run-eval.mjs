@@ -10,6 +10,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Window } from "happy-dom";
+import { decideField } from "../extension/lib/field-decision.js";
 import { fieldSignature, matchField, resolveLabel } from "../extension/lib/matcher.js";
 import { QUARANTINE_CLEAN_USES, confirmMapping, learnFromOutcomes } from "../extension/lib/mappings.js";
 import { buildOutcomeRecords } from "../extension/lib/outcomes.js";
@@ -226,9 +227,55 @@ export function readBaseline() {
 
 const pct = (a) => `${(a * 100).toFixed(1)}%`;
 
+function runDecisionEval() {
+  const { vault, expected } = JSON.parse(readFileSync(join(FIXTURES_DIR, "field-decisions.json"), "utf8"));
+  const window = new Window();
+  const hadCss = "CSS" in globalThis;
+  if (!hadCss) globalThis.CSS = window.CSS;
+  try {
+    const doc = new window.DOMParser().parseFromString(
+      readFileSync(join(FIXTURES_DIR, "field-decisions.html"), "utf8"), "text/html"
+    );
+    const controls = [...doc.querySelectorAll("input, textarea")];
+    const ids = new Set(controls.map((el) => el.id));
+    if (!ids.size || ids.size !== controls.length || Object.keys(expected).some((id) => !ids.has(id))) {
+      throw new Error("Field decision expectations require unique controls that exist in the fixture.");
+    }
+    let previous;
+    return controls.map((el) => {
+      const field = {
+        query: resolveLabel(el, doc),
+        inputType: el.getAttribute("type") || el.tagName.toLowerCase(),
+        value: el.type === "checkbox" ? (el.checked ? true : null) : el.value,
+        locator: { name: el.name },
+        constraints: { autocomplete: el.getAttribute("autocomplete") }
+      };
+      const decision = decideField(field, { previous, vault });
+      previous = { value: decision.action === "fill" ? decision.value : decision.clear ? "" : field.value };
+      const want = expected[el.id];
+      const ok = want?.action === decision.action && want.value === decision.value &&
+        (want.preserved === undefined || want.preserved === previous.value);
+      return { field: el.id, expected: want?.action, actual: decision.action, ok };
+    });
+  } finally {
+    if (!hadCss) delete globalThis.CSS;
+    window.close?.();
+  }
+}
+
 function main() {
+  const decisions = runDecisionEval();
+  for (const result of decisions) {
+    console.log(`  ${result.ok ? "PASS" : "FAIL"} ${result.field}: ${result.actual} (expected ${result.expected})`);
+  }
+  const correct = decisions.filter((r) => r.ok).length;
+  console.log(`Production field decisions: ${correct}/${decisions.length}`);
+  if (correct !== decisions.length) {
+    process.exitCode = 1;
+    return;
+  }
   const run = runEval();
-  console.log("per fixture:");
+  console.log("Raw matcher accuracy per fixture:");
   for (const [name, f] of Object.entries(run.fixtures)) {
     console.log(`  ${name}: ${f.correct}/${f.expected} (${pct(f.accuracy)})`);
   }
@@ -242,7 +289,7 @@ function main() {
   const t = run.total;
   console.log(`total: ${t.correct}/${t.expected} (${pct(t.accuracy)})`);
   const typeAccuracy = Object.fromEntries(Object.entries(run.byType).map(([k, v]) => [k, v.accuracy]));
-  console.log(JSON.stringify({ eval: "fill-accuracy", ...t, byType: typeAccuracy }));
+  console.log(JSON.stringify({ eval: "raw-matcher-accuracy", ...t, byType: typeAccuracy }));
   const replay = runReplay();
   console.log(`corrections replay (before -> quarantined -> after confirm; upper bound, ${replay.modeledLlmFills} of ${replay.corrections} fields assume an on-device model fill):`);
   for (const [name, f] of Object.entries(replay.after.fixtures)) {

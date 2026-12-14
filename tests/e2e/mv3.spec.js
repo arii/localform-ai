@@ -133,3 +133,64 @@ test("unpacked MV3 injects the matcher before autofill when the tab has no conte
   await writeFile(manifestPath, JSON.stringify(manifest));
   await verifyAutofill(extensionPath);
 });
+
+test("packaged autofill agrees with the offline field-decision fixture", async () => {
+  const { vault, expected } = JSON.parse(await readFile(new URL("../fixtures/field-decisions.json", import.meta.url), "utf8"));
+  const url = "http://127.0.0.1/field-decisions.html";
+  const context = await chromium.launchPersistentContext("", {
+    channel: "chromium",
+    args: [
+      "--disable-extensions-except=" + dist,
+      "--load-extension=" + dist,
+      "--disable-blink-features=AIPromptAPI",
+    ],
+  });
+  try {
+    await context.route("**/*", (route) => new URL(route.request().url()).protocol === "chrome-extension:"
+      ? route.continue()
+      : route.request().url() === url
+        ? route.fulfill({ contentType: "text/html", path: fileURLToPath(new URL("../fixtures/field-decisions.html", import.meta.url)) })
+        : route.abort());
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    await expect.poll(() => worker.evaluate(async () =>
+      Array.isArray((await chrome.storage.local.get("userContextVault")).userContextVault)
+    )).toBe(true);
+    await worker.evaluate((userContextVault) => chrome.storage.local.set({ userContextVault }), vault);
+    const panel = await context.newPage();
+    await panel.goto(new URL("sidepanel.html", worker.url()).href);
+    await panel.getByRole("button", { name: "Auto-Fill", exact: true }).click();
+    const target = await context.newPage();
+    await target.goto(url);
+    await target.bringToFront();
+    await panel.locator("#btn-autofill-now").click();
+    await expect(panel.locator("#autofill-status-box")).toHaveText(/Automatic fill: 5 of 12 fields.*Essay drafting failed:.*LanguageModel.*unavailable/s);
+
+    for (const [id, decision] of Object.entries(expected)) {
+      const control = target.locator("#" + id);
+      const review = panel.locator(`.review-row[data-field$="_${id}"]`);
+      const value = decision.action === "fill" ? decision.value : decision.preserved;
+      if (await control.getAttribute("type") === "checkbox") {
+        await expect(control, id).toBeChecked({ checked: value === true });
+      } else {
+        await expect(control, id).toHaveValue(value ?? "");
+      }
+      await expect(review, id).toHaveCount(decision.action === "review" ? 1 : 0);
+      if (decision.action === "review") await expect(review.locator(".review-edit"), id).toHaveValue(decision.value);
+    }
+
+    // A pre-existing draft makes the generic draft route observable without a model.
+    const preDraftedCoverLetter = "Example draft for review.";
+    await worker.evaluate((value) => chrome.storage.local.set({
+      activeSessionContext: { preDraftedCoverLetter: value }
+    }), preDraftedCoverLetter);
+    await target.reload();
+    await target.bringToFront();
+    await panel.locator("#btn-autofill-now").click();
+    const draft = panel.locator('.review-row[data-field$="_role"] .review-edit');
+    await expect(draft).toHaveValue(preDraftedCoverLetter);
+    await expect(panel.locator(".review-row")).toHaveCount(2);
+    await expect(target.locator("#role")).toHaveValue("");
+  } finally {
+    await context.close();
+  }
+});
