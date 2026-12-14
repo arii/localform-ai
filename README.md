@@ -10,6 +10,8 @@ How it improves: after you submit, it records per field whether you kept, edited
 
 ## Start here: 5-minute preview first run (no model or cloud config required)
 
+Watch the [LocalForm AI launch demo](https://youtu.be/liAf86oV9n0) or see the [v9 render and capture guide](video/remotion-v9/README.md). The video shows vault-backed form filling and an optional cloud-assisted draft; the first run below needs neither cloud access nor a model.
+
 Deterministic form filling works out of the box on supported **desktop Google Chrome** without downloading Gemini Nano, setting up Firebase, or signing in to Google Drive.
 
 1. **Install the extension unpacked:**
