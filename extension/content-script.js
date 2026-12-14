@@ -39,7 +39,7 @@
   const matcher = window.__LOCALFORM_MATCHER__;
   if (!matcher?.aliasMatches || !matcher.resolveLabel) {
     throw new Error(
-      "LocalForm AI: lib/matcher.legacy.js is not loaded — run `npm run build` in chrome-extension/ to emit it from lib/matcher.js."
+      "LocalForm AI: lib/matcher.legacy.js is not loaded — run `npm run build` from the repository root to emit it from extension/lib/matcher.js."
     );
   }
   const { aliasMatches, resolveLabel: resolveFieldLabel } = matcher;

@@ -1,11 +1,10 @@
 # LocalForm AI — Technical Spec (as shipped)
 
-This document describes the extension **as it exists today** on
-`feat/localform-ai-chrome-extension` (OD-19 structural phase, PRs #1302/#1310/#1311/#1312).
+This document describes the extension **as shipped** on `main`.
 Every file, storage key, and message type named below exists in
-the repository root. Roadmap items that are **not** built (IndexedDB, TypeScript,
-shadow-DOM piercing, permission-scope reduction) live in
-[`future_work.md`](./future_work.md) and are out of scope here.
+the repository root. Speculative roadmap ideas that are **not** built (IndexedDB,
+TypeScript, shadow-DOM piercing, local daemon/MCP bridge, permission-scope
+reduction) live in [`future_work.md`](./future_work.md) and are out of scope here.
 
 ## 1. Architecture — three runtime contexts
 
@@ -47,8 +46,7 @@ The content script cannot `import` ES modules (classic-script injection per
 
 ## 2. Storage — keys and single owners
 
-All persistence is `chrome.storage.local`. Seven keys, each with exactly one
-writer:
+All persistence is `chrome.storage.local`. Core single-owner keys:
 
 | Key | Writer | Written by |
 |---|---|---|
@@ -63,6 +61,7 @@ writer:
 | `activeSessionContext` | side panel only (job-description capture) | single-owner, no contention |
 | `promptGuidance` | side panel only (Prompt Guidance card) | single-owner, no contention |
 | `deltaFeedback` | side panel only (approve/discard counters per category, counts only) | single-owner, no contention |
+| `cloudOptIn` | side panel only (optional cloud-fallback toggle, see Cloud section) | single-owner, no contention |
 
 The side panel never writes vault or delta state. It sends typed mutation
 messages (§3) and re-renders its vault/delta views after each mutation's
@@ -108,19 +107,23 @@ per chunk (fresh session, `responseConstraint` = `PROFILE_FACTS_SCHEMA`) and
 queues results with `delta:queue` for review. `capturePageSnapshot` now keeps up
 to 40000 characters; the target-context and ask prompts slice it explicitly.
 
-**Google Drive import** (read-only; `lib/drive-import.js`, handlers in
-`service-worker.js`): `drive:status` returns `{ configured }` (false while
-`oauth2.client_id` in the manifest is the `YOUR_CLIENT_ID...` placeholder, which
-disables the panel button). `drive:list` (`search?`, `pageToken?`) returns
-`{ files, nextPageToken }` (50 per page, Google Docs plus .txt/.md/.html/.json,
-files over 500KB dropped). `drive:fetch` (`fileId`) returns `{ id, title, url,
-text }`: Google Docs via `files.export?mimeType=text/plain`, other files via
-`alt=media` (HTML through `htmlToText`), streamed with a 500KB cap. Tokens come
-from `chrome.identity.getAuthToken` with the `drive.readonly` scope; a 401 calls
-`removeCachedAuthToken` and retries once. Only `https://www.googleapis.com/drive/v3/`
-URLs are requested and file ids are validated. The panel appends fetched text
-(max 5 files per run) to the paste box, so it follows the normal chunk, extract,
-`delta:queue` path. Drive code never writes the vault or storage.
+**Google Drive import & optional sync** (optional; `lib/drive-import.js` for
+read-only import and `lib/drive-sync.js` for explicit app-data sync, handlers in
+`service-worker.js`): `drive:status` returns `{ configured }` (false if
+`oauth2.client_id` in `extension/manifest.json` is missing or left as a
+placeholder, which disables the panel button). `drive:list` (`search?`,
+`pageToken?`) returns `{ files, nextPageToken }` (50 per page, Google Docs plus
+.txt/.md/.html/.json, files over 500KB dropped). `drive:fetch` (`fileId`)
+returns `{ id, title, url, text }`: Google Docs via
+`files.export?mimeType=text/plain`, other files via `alt=media` (HTML through
+`htmlToText`), streamed with a 500KB cap. Tokens come from
+`chrome.identity.getAuthToken` using the manifest `oauth2.scopes`
+(`drive.readonly` for import; `drive.appdata` for explicit Vault Sync); a 401
+calls `removeCachedAuthToken` and retries once. Only
+`https://www.googleapis.com/drive/v3/` URLs are requested and file ids are
+validated. Import appends fetched text (max 5 files per run) to the paste box,
+so it follows the normal chunk, extract, `delta:queue` path and never writes the
+vault directly.
 
 All eight flow through one serialized promise queue (`createMutationQueue` in
 `lib/storage-mutations.js`): each task re-reads state, applies a pure
@@ -175,16 +178,22 @@ fixtures in `tests/fixtures/` — Ashby, Greenhouse, and Lever markup with
    parts normalized with `normalizeLabel` and joined with `|`. The stable key
    for a control across visits (used by the learned mappings in #1540).
 5. **`matchField(field, vault, {learned, host})`** — the one deterministic
-   vault match. `field` is `{label, autocomplete}`. For each vault entry in
-   order it tries the autocomplete token first (exact equality with the
-   entry's `autocomplete`, confidence 0.99), then `aliasMatches` over
-   `[key, ...aliases]` (0.98). Returns `{entry, pass: "autocomplete"|"alias",
-   confidence}` or `null`. The side panel's Stage 1 loop calls it for both
-   the essay and atomic branches (checkbox yes/no coercion stays in the side
-   panel). `learned` and `host` are accepted now and unused until the learned
-   mapping lookup lands. Verdict reporting is unchanged: `field.entryId` is
-   set on autocomplete matches and on the essay branch, not on atomic alias
-   matches.
+   vault match. `field` is `{label, autocomplete, name, type}`. Matching runs in
+   strict priority order:
+   1. **Confirmed learned mapping** (`lookupMapping(learned, fieldSignature(field), host)`):
+      checks confirmed mappings for exact `host` + signature first, then the
+      signature alone once seen on ≥2 sites (`pass: "learned"`, confidence
+      `0.995`); ignores mappings whose vault entry no longer exists.
+   2. **Autocomplete token**: per vault entry in order, exact equality with
+      `entry.autocomplete` (`pass: "autocomplete"`, confidence `0.99`).
+   3. **Alias match**: `aliasMatches` over `[entry.key, ...entry.aliases]`
+      (`pass: "alias"`, confidence `0.98`), also trying `stripRequirementMarker`
+      on non-checkbox/radio fields.
+   Returns `{entry, pass: "learned"|"autocomplete"|"alias", confidence}` or
+   `null`. The side panel's Stage 1 loop calls it for both the essay and atomic
+   branches (checkbox yes/no coercion stays in the side panel). Verdict
+   reporting tags deterministic matches with `entryId` (including alias-pass
+   matches, §10).
 
 ### 4.1 Offline fill-accuracy eval (`eval/run-eval.mjs`, #1538)
 
@@ -290,22 +299,44 @@ Observation is **fail closed**:
 
 ## 7. Build, tests, CI
 
-- `npm run build` (`scripts/build.mjs`) validates the manifest and asset
-  references, emits `lib/matcher.legacy.js`, and packages `dist/`.
-- `npm test` runs vitest + happy-dom over `tests/` (matcher, hydration,
-  delta-guards, vault, single-writer incl. the grep guard and the
-  interleaved-mutation concurrency test) — 65 tests as of this spec.
-- `npm run check` = `test:syntax` (`node --check` on every runtime file incl.
-  the emitted twin) + build. Root CI wires the suite as `test:extension`.
-- Development is `chrome://extensions` → Load unpacked →
-  `dist`.
+Npm scripts in `package.json` (run from the repository root):
+
+- `npm run build` (`scripts/build.mjs`) — validates the manifest and asset
+  references, emits `extension/lib/matcher.legacy.js`, bundles the optional
+  Firebase AI Logic SDK when installed, and packages `dist/`.
+- `npm run test:syntax` — runs `node --check` on the enumerated entrypoints:
+  `extension/service-worker.js`, `extension/content-script.js`,
+  `extension/sidepanel.js`, `extension/lib/matcher.legacy.js`,
+  `harness/chrome-shim.js`, and `harness/server.mjs`.
+- `npm run check` — runs `npm run test:syntax && npm run build`.
+- `npm test` — runs Vitest + happy-dom across `tests/` (unit and eval regression
+  suites including `tests/eval.test.js`, `tests/single-writer.test.js`, and
+  `tests/matcher.test.js`).
+- `npm run eval` (`eval/run-eval.mjs`) — runs the offline fill-accuracy eval and
+  refreshes `eval/last-run.json`.
+- `npm run harness` (`harness/server.mjs`) — serves the local web simulator for
+  the side panel over HTTP.
+- `npm run test:e2e` — runs `npm run build && playwright test tests/e2e` against
+  the web harness in headless Chromium.
+
+CI (`.github/workflows/ci.yml`, workflow **Extension CI**, job `extension`) runs
+on pushes to `main` and pull requests: `npm ci` → `npm run test:syntax` →
+`npm test` → `npx playwright install --with-deps chromium` → `npm run test:e2e`.
+
+Development is `chrome://extensions` → Load unpacked → `dist/`.
 
 ## 8. Permissions
 
-Manifest V3 with `sidePanel`, `activeTab`, `scripting`, `storage`; host
-permission `<all_urls>` for content-script injection. The scope is deliberately
-unchanged this phase (defensible while the extension is unpacked/personal);
-reducing it is tracked in `future_work.md`.
+Manifest V3 (`extension/manifest.json`) declares:
+
+- `permissions`: `sidePanel`, `activeTab`, `scripting`, `storage`, `identity`.
+- `oauth2`: configured `client_id` with scopes
+  `https://www.googleapis.com/auth/drive.readonly` (optional Drive source
+  import) and `https://www.googleapis.com/auth/drive.appdata` (optional Drive
+  Vault sync).
+- `host_permissions`: `<all_urls>` for content-script injection.
+
+Scope reduction for future distribution is tracked in `future_work.md`.
 
 ## 9. Correction learning (`lib/learning.js`)
 
@@ -513,16 +544,26 @@ covered by the existing `<all_urls>` host permission (no `tabs` permission
 needed). Answers are never written to the vault; Save answer as fact calls
 `queueVerifiedDeltas`, which sends `delta:queue` to the service worker.
 
-## Cloud is opt-in
+## Cloud is opt-in (optional / experiment-only)
 
-`createHybridPromptSession` and `buildHybridParams` require an explicit boolean
-`allowCloud` and throw otherwise. With `allowCloud` false the mode is
+Cloud fallback via `extension/lib/hybrid-session.js` is optional and off by
+default. `createHybridPromptSession` and `buildHybridParams` require an explicit
+boolean `allowCloud` and throw otherwise. With `allowCloud` false the mode is
 `ONLY_ON_DEVICE` and no `inCloudParams` are passed. The bundled Firebase SDK
 goes to the cloud in any mode when Chrome has no `LanguageModel` global, so
 `assertNoCloudLeak()` throws before the SDK is called in that case. With
-`allowCloud` true the mode is `PREFER_ON_DEVICE` with `inCloudParams`
-(`gemini-3.5-flash-lite`, `maxOutputTokens` 4096 at model and request level).
+`allowCloud` true the mode is `PREFER_ON_DEVICE` with configured `inCloudParams`
+(configured cloud fallback model, `maxOutputTokens` 4096 at model and request
+level; dynamic live-availability / budget resolution is tracked separately).
 The side panel stores the choice as `cloudOptIn` in `chrome.storage.local`; each
 cloud send still shows a consent notice. Auto-Fill makes one request per essay
 field, and a failed field is reported in the review list without discarding the
 other drafts.
+
+![Optional hybrid prompt flow](./docs/hybrid-flow-diagram.png)
+
+*Diagram note:* `docs/hybrid-flow-diagram.png` illustrates the optional opt-in
+hybrid path when `cloudOptIn` is enabled. The cloud model name shown on the
+fallback leg is an example of the current fallback configuration rather than a
+fixed provider/model policy, and App Check debug verification is prepared but
+inactive in this build.

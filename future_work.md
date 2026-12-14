@@ -1,4 +1,13 @@
-To evolve this extension from a reactive form-filler (Phases 1–7) into a proactive, autonomous web-browsing personal assistant (**Phases 8–10**), you can layer in specialized browser-agent tooling, hybrid local/daemon execution, and semantic memory.
+# LocalForm AI — Future Work & Roadmap Notes (Not Shipped)
+
+> **Status:** Exploratory, non-committal roadmap ideas only. Nothing in this
+> document is shipped in the current extension, and any tool, provider, model,
+> or routing examples below are illustrative—not committed architecture, model,
+> or billing policy. For the shipped extension (`chrome.storage.local` vault,
+> Manifest V3 permissions, deterministic matcher, and CI contract), see
+> [`technical_specs.md`](./technical_specs.md).
+
+To evolve this extension from a reactive form-filler into a proactive, autonomous web-browsing personal assistant (**Phases 8–10**), future work could explore specialized browser-agent tooling, hybrid local/daemon execution, and semantic memory.
 
 ### 1. Recommended Open-Source Tools & Frameworks to Integrate
 
@@ -7,8 +16,8 @@ To evolve this extension from a reactive form-filler (Phases 1–7) into a proac
 | **DOM & Accessibility Grounding** | **`chrome.debugger` API (CDP inside MV3)** | Allows your extension to attach directly to the active tab's Chrome DevTools Protocol (`Accessibility.getFullAXTree`, `DOMSnapshot.captureSnapshot`, `Input.dispatchMouseEvent`) without external Playwright servers. Produces true OS-level trusted clicks/keystrokes (`isTrusted: true`) that bypass synthetic event blockers. |
 | **Visual + DOM Set-of-Marks (SoM)** | **`browser-use` / WebVoyager `mark_page.js` pattern** | Injects numbered bounding-box badges (`[1]`, `[2]`, `[3]`) over interactive elements and captures `chrome.tabs.captureVisibleTab()`. Enables a multimodal model (or local VLM) to pick actions by numeric ID rather than brittle CSS selectors. |
 | **Natural Language Browser Primitives** | **Stagehand / LaVague patterns** | Decomposes high-level goals into three atomic primitives: **`act()`** (execute a single step), **`extract()`** (pull structured Zod/JSON data), and **`observe()`** (list available next actions on the current DOM). |
-| **In-Browser Semantic Memory** | **PGlite (`@electric-sql/pglite` + `pgvector`) or `orama` / `Voyage` WASM** | Upgrades Phase 5's `IndexedDB` vault into a full hybrid vector + relational store running 100% in WebAssembly inside the Service Worker or Offscreen Document—enabling semantic retrieval over thousands of past pages, workflows, and facts. |
-| **Local Host Bridge** | **`chrome.runtime.connectNative` or Local WebSocket MCP Server** | Connects the Chrome Extension to your local Linux environment, local Ollama models (`qwen3`, `glm`), or LangGraph state machines when a task exceeds Gemini Nano's 9k token window or requires multi-tab orchestration. |
+| **In-Browser Semantic Memory** | **PGlite (`@electric-sql/pglite` + `pgvector`) or `orama` / `Voyage` WASM** | Would replace the current `chrome.storage.local` vault (and any future IndexedDB store) with a hybrid vector + relational store running 100% in WebAssembly inside the Service Worker or Offscreen Document—enabling semantic retrieval over thousands of past pages, workflows, and facts. |
+| **Local Host Bridge** | **`chrome.runtime.connectNative` or Local WebSocket MCP Server** | Exploratory idea: connect the Chrome Extension to a local workstation environment, local models, or workflow state machines when a task exceeds the on-device token window or requires multi-tab orchestration. |
 
 ---
 
@@ -53,20 +62,21 @@ To execute end-to-end tasks across page loads (e.g., *"Find the registration pag
 
 ---
 
-### 3. Hybrid Routing Strategy (Chrome Built-in Nano vs. Local Daemon/Cloud)
+### 3. Exploratory Routing Ideas (Not Shipped — Non-Committal)
 
-* Tier 1 — Instant In-Browser (Gemini Nano via Prompt / Summarizer API):
+The tiers below are speculative design sketches, not current extension behavior
+or fixed provider/model/credit policy. Today's extension runs deterministic
+matching plus Chrome Built-in AI on-device, with an optional opt-in Firebase AI
+Logic cloud fallback (`technical_specs.md`).
 
+* **Tier 1 (Concept) — Instant In-Browser (Chrome Prompt / Summarizer API):**
+  Field-to-vault semantic mapping, single-page summarization, DOM element recovery, and PII/fact extraction. Zero network latency, works offline.
 
-* Field-to-vault semantic mapping, single-page summarization, DOM element recovery, and PII/fact extraction. Zero network latency, works offline.
+* **Tier 2 (Concept, Not Built) — Local Workstation Bridge (WebSocket / Native Messaging to local runtime or state graph):**
+  Multi-page planning, constrained-decoding state graphs, and vision-grounded Set-of-Marks reasoning when DOM trees are obfuscated (Canvas/custom WebGL UIs).
 
-
-* **Tier 2 — Local Workstation Bridge (WebSocket / Native Messaging to Local Ollama or LangGraph):**
-* Multi-page planning, constrained-decoding state graphs, and vision-grounded Set-of-Marks reasoning when DOM trees are obfuscated (Canvas/custom WebGL UIs).
-
-
-* **Tier 3 — MCP (Model Context Protocol) Tool Exposure:**
-* Expose your extension's `scanCurrentPageForms`, `hydratePageForms`, `capturePageSnapshot`, and `ContextRepository` as an **MCP Client/Server bridge** over a local WebSocket so any external agent or CLI tool on your machine can read your active tab's forms or query your `User-Context Vault` on demand.
+* **Tier 3 (Concept, Not Built) — MCP (Model Context Protocol) Tool Exposure:**
+  Expose extension form-scan/fill/snapshot helpers as an MCP bridge over a local WebSocket so external agents or CLI tools on the user's machine could read active-tab forms or query the vault on demand.
 
 
 
