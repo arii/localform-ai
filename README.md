@@ -2,7 +2,7 @@
 
 LocalForm AI is a Chrome side panel that fills web forms from facts you saved, shows each suggestion for you to accept, edit or reject, and learns from the corrections you make. Facts come from sources you choose, and nothing is saved to your vault until you approve it.
 
-How a first run goes: add a few facts (name, email, phone), open a form, press Auto-Fill, review the suggestions, then submit. Yes/no answers such as work authorization or sponsorship stay marked Unverified until you confirm that answer, and answers the vault cannot support are left empty.
+How a first run goes: add a few facts (name, email, phone), open a form, press Auto-Fill, review the suggestions, then submit. Yes/no answers such as work authorization or sponsorship stay marked Unverified until you confirm that answer, and answers the vault cannot support are left empty. Watch that flow in the [v9 launch demo](https://youtu.be/liAf86oV9n0) (fixture data only; sources: [`video/remotion-v9/`](video/remotion-v9/)).
 
 Privacy: by default the model runs on your device through Chrome's built-in Gemini Nano APIs. Fetching source pages and the optional Google Drive import use the network. Optional Firebase AI Logic configuration (see the hybrid mode section) can send prompt text to a cloud model, so read that section before enabling it.
 
