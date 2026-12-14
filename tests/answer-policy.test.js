@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fencePageText, getPrompt } from "../extension/lib/prompts.js";
-import { autofillCloudNotice, promptRunCloudNotice, backendLabel } from "../extension/lib/panel-state.js";
+import { autofillCloudNotice, promptRunCloudNotice, captureCloudNotice, askCloudNotice, backendLabel } from "../extension/lib/panel-state.js";
 import { pageFactLines, checkGrounding, isCommitmentQuery, isConsentField, isUserConfirmed, makeSuggestion, supportedSentences } from "../extension/lib/answer-policy.js";
 
 const FACTS = ["Employer: Acme Robotics", "Role: Software engineer working on robot perception code", "Bio: Builds computer vision tools in Python"];
@@ -56,6 +56,16 @@ describe("sidepanel wiring (static)", () => {
     expect(src.slice(src.indexOf("Tailor \"${field.query}\""), src.indexOf("session.destroy"))).not.toMatch(/onChunk|HYDRATE_PAGE_FORMS/);
     expect(src).not.toMatch(/field\.value = finalText/);
     expect(src).not.toMatch(/field\.value = activeSessionContext\.preDraftedCoverLetter/);
+  });
+  it("no speculative pre-draft path or stored draft reuse survives", () => {
+    expect(src).not.toMatch(/preDraftTailoredCoverLetter/);
+    expect(src).not.toMatch(/preDraftedCoverLetter/);
+  });
+  it("capture and Ask go through the shared consent box when cloud can be used", () => {
+    expect(src).toMatch(/captureCloudNotice\(lastModelReport/);
+    expect(src).toMatch(/askCloudNotice\(lastModelReport/);
+    expect(src).toMatch(/openConsent\(notice, "Send and extract"\)/);
+    expect(src).toMatch(/openConsent\(askNotice, "Send and ask"\)/);
   });
   it("review accept strips vault ids so nothing is learned", () => {
     expect(src).toMatch(/pass: undefined, entryId: undefined, entryKey: undefined/);
@@ -134,6 +144,19 @@ describe("cloud consent and route text", () => {
   it("Run Test Prompt asks first when cloud is configured and says the typed prompt leaves", () => {
     expect(promptRunCloudNotice(null, { cloudConfigured: false })).toBeNull();
     expect(promptRunCloudNotice({ languageModel: "unavailable" }, { cloudConfigured: true })).toMatch(/prompt you typed.*leave this device/);
+  });
+  it("Capture asks first when cloud is configured, names the page payload, vault stays local", () => {
+    expect(captureCloudNotice(null, { cloudConfigured: false, pageChars: 900 })).toBeNull();
+    const t = captureCloudNotice({ languageModel: "available" }, { cloudConfigured: true, pageChars: 900 });
+    expect(t).toMatch(/900 of up to 3500 characters/);
+    expect(t).toMatch(/vault facts stay on this device/);
+    expect(t).toMatch(/leave this device/);
+  });
+  it("Ask asks first when cloud is configured and names the question and sources", () => {
+    expect(askCloudNotice(null, { cloudConfigured: false, sourceChars: 120 })).toBeNull();
+    const t = askCloudNotice({ languageModel: "unavailable" }, { cloudConfigured: true, sourceChars: 120 });
+    expect(t).toMatch(/question and the gathered source text \(120 characters\)/);
+    expect(t).toMatch(/leave this device/);
   });
   it("never says on-device unless known", () => {
     expect(backendLabel({ isHybrid: true, lastBackend: null })).toMatch(/not reported/);

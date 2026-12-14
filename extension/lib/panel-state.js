@@ -124,6 +124,37 @@ export function autofillCloudNotice(report, { cloudConfigured = false, pageChars
   return `${path} One Send covers every essay question on the page. Drafting sends one request per question, each with ${page}, the question itself, and the vault facts used for the draft (your bio, work, education and profile links). They can leave this device.`;
 }
 
+// Capture Target Context sends the page title, address and a page excerpt to
+// the model for structuring. Cloud can be used, so ask first and say what
+// leaves. Nothing from the vault is sent by this step.
+export function captureCloudNotice(report, { cloudConfigured = false, pageChars = 0, maxPageChars = 3500 } = {}) {
+  if (!cloudConfigured) return null;
+  const path = !report
+    ? "You turned on Allow cloud AI. Chrome's on-device model is used when it is available; otherwise Google's Firebase AI Logic in the cloud is used."
+    : report.languageModel === "available"
+      ? "You turned on Allow cloud AI. Chrome's on-device model is used first; Google's Firebase AI Logic in the cloud is used if it fails."
+      : "You turned on Allow cloud AI. On-device AI is not available here, so extraction would go to Google's Firebase AI Logic in the cloud.";
+  const page = pageChars > 0
+    ? `the page title, address and an excerpt of the page text (${Math.min(pageChars, maxPageChars)} of up to ${maxPageChars} characters)`
+    : "the page title and address (the page has no text to send)";
+  return `${path} Extracting target context sends ${page} to the model, so they can leave this device. Your vault facts stay on this device in this step.`;
+}
+
+// Ask sends the typed question and the gathered source text to the model.
+// Cloud can be used, so ask first and say what leaves.
+export function askCloudNotice(report, { cloudConfigured = false, sourceChars = 0 } = {}) {
+  if (!cloudConfigured) return null;
+  const path = !report
+    ? "You turned on Allow cloud AI. Chrome's on-device model is used when it is available; otherwise Google's Firebase AI Logic in the cloud is used."
+    : report.languageModel === "available"
+      ? "You turned on Allow cloud AI. Chrome's on-device model is used first; Google's Firebase AI Logic in the cloud is used if it fails."
+      : "You turned on Allow cloud AI. On-device AI is not available here, so the answer would come from Google's Firebase AI Logic in the cloud.";
+  const sources = sourceChars > 0
+    ? `your question and the gathered source text (${sourceChars} characters)`
+    : "your question (no source text was gathered)";
+  return `${path} Asking sends ${sources} to the model, so they can leave this device.`;
+}
+
 // Run Test Prompt sends the typed prompt (and the saved guidance lines added to it) to the model.
 export function promptRunCloudNotice(report, { cloudConfigured = false } = {}) {
   if (!cloudConfigured) return null;
