@@ -325,3 +325,208 @@ test("driveSync persists merged promptGuidance inside the worker queue without c
     await context.close();
   }
 });
+
+test("Ask Stop cancels streaming transport, closes reader, suppresses discarded output, and keeps normal streaming working (#21)", async () => {
+  const context = await chromium.launchPersistentContext("", {
+    channel: "chromium",
+    args: [
+      "--disable-extensions-except=" + dist,
+      "--load-extension=" + dist,
+      "--disable-blink-features=AIPromptAPI",
+    ],
+  });
+  try {
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    const panel = await context.newPage();
+    panel.setDefaultTimeout(5_000);
+    await panel.goto(new URL("sidepanel.html", worker.url()).href);
+
+    // Part 1: Verify real HybridPromptSession.promptStreaming inside the extension origin
+    // forwards signal to generateContentStream, closes the reader on abort, suppresses later
+    // chunks, does not record a model error, and still streams normally when not aborted.
+    const hybridResult = await panel.evaluate(async () => {
+      const { HybridPromptSession } = await import(chrome.runtime.getURL("lib/hybrid-session.js"));
+      const errors = [];
+      let receivedSignal = null;
+      let readerClosed = false;
+      let releaseSecondChunk;
+      const secondGate = new Promise((r) => { releaseSecondChunk = r; });
+      const fakeModel = {
+        generateContentStream(_req, opts) {
+          receivedSignal = opts?.signal ?? null;
+          let idx = 0;
+          const stream = {
+            [Symbol.asyncIterator]() {
+              return {
+                async next() {
+                  idx += 1;
+                  if (idx === 1) return { value: { text: () => "chunk-1 " }, done: false };
+                  await secondGate;
+                  if (idx === 2) return { value: { text: () => "chunk-2-should-not-emit" }, done: false };
+                  return { value: undefined, done: true };
+                },
+                async return() {
+                  readerClosed = true;
+                  return { value: undefined, done: true };
+                }
+              };
+            }
+          };
+          return Promise.resolve({
+            stream,
+            response: Promise.resolve({ usageMetadata: { totalTokenCount: 19 }, inferenceSource: "IN_CLOUD" })
+          });
+        }
+      };
+      const session = new HybridPromptSession(
+        { getGenerativeModel: () => fakeModel, InferenceMode: { PREFER_ON_DEVICE: "prefer_on_device", ONLY_ON_DEVICE: "only_on_device" } },
+        {},
+        { allowCloud: true }
+      );
+      session.onError = (e) => errors.push(e);
+
+      const controller = new AbortController();
+      const got = [];
+      let caughtName = null;
+      try {
+        for await (const chunk of session.promptStreaming("long question", { signal: controller.signal })) {
+          got.push(chunk);
+          controller.abort();
+        }
+      } catch (err) {
+        caughtName = err?.name || String(err);
+      }
+      releaseSecondChunk();
+
+      // Normal run without abort still completes and records usage.
+      const normalModel = {
+        generateContentStream() {
+          const chunks = [{ text: () => "hello " }, { text: () => "world" }];
+          let i = 0;
+          return Promise.resolve({
+            stream: {
+              [Symbol.asyncIterator]() {
+                return {
+                  async next() {
+                    if (i < chunks.length) return { value: chunks[i++], done: false };
+                    return { value: undefined, done: true };
+                  }
+                };
+              }
+            },
+            response: Promise.resolve({ usageMetadata: { totalTokenCount: 11 }, inferenceSource: "IN_CLOUD" })
+          });
+        }
+      };
+      const normalSession = new HybridPromptSession(
+        { getGenerativeModel: () => normalModel, InferenceMode: { PREFER_ON_DEVICE: "prefer_on_device", ONLY_ON_DEVICE: "only_on_device" } },
+        {},
+        { allowCloud: true }
+      );
+      normalSession.onError = (e) => errors.push(e);
+      let normalOut = "";
+      for await (const c of normalSession.promptStreaming("ok")) normalOut += c;
+
+      return {
+        got,
+        caughtName,
+        signalForwarded: receivedSignal === controller.signal,
+        signalAborted: Boolean(receivedSignal?.aborted),
+        readerClosed,
+        lastError: session.lastError ?? null,
+        errorsCount: errors.length,
+        normalOut,
+        normalUsage: normalSession.contextUsage
+      };
+    });
+
+    expect(hybridResult).toEqual({
+      got: ["chunk-1 "],
+      caughtName: "AbortError",
+      signalForwarded: true,
+      signalAborted: true,
+      readerClosed: true,
+      lastError: null,
+      errorsCount: 0,
+      normalOut: "hello world",
+      normalUsage: 11
+    });
+
+    // Part 2: End-to-end Ask UI Stop button with a streaming LanguageModel that ignores signal.
+    await panel.evaluate(() => {
+      globalThis.__askStream = {
+        mode: "slow",
+        readerClosed: false,
+        signalAborted: false,
+        releaseSecond: null
+      };
+      globalThis.LanguageModel = {
+        async availability() { return "available"; },
+        async create() {
+          return {
+            promptStreaming(_prompt, opts) {
+              const sig = opts?.signal;
+              sig?.addEventListener("abort", () => { globalThis.__askStream.signalAborted = true; });
+              let idx = 0;
+              return {
+                [Symbol.asyncIterator]() {
+                  return {
+                    async next() {
+                      idx += 1;
+                      if (idx === 1) return { value: "First chunk", done: false };
+                      if (globalThis.__askStream.mode === "slow") {
+                        await new Promise((resolve) => { globalThis.__askStream.releaseSecond = resolve; });
+                      }
+                      if (idx === 2) return { value: "Second chunk", done: false };
+                      return { value: undefined, done: true };
+                    },
+                    async return() {
+                      globalThis.__askStream.readerClosed = true;
+                      return { value: undefined, done: true };
+                    }
+                  };
+                }
+              };
+            },
+            destroy() {}
+          };
+        }
+      };
+      document.getElementById("prompt-tools").style.display = "";
+      document.getElementById("ask-src-page").checked = false;
+      document.getElementById("ask-src-vault").checked = true;
+    });
+
+    await panel.locator('button[data-tab="tab-ai"]').click();
+    await panel.locator("#ask-question").fill("Summarize my profile");
+    await panel.locator("#btn-ask").click();
+    await expect(panel.locator("#ask-answer")).toHaveText("First chunk");
+    await panel.locator("#btn-ask-stop").click();
+    await expect(panel.locator("#ask-answer")).toHaveText("Stopped.");
+    await expect(panel.locator("#btn-ask-save")).toBeHidden();
+
+    // Even if the underlying transport tries to emit chunk 2 later, nothing updates the UI.
+    const abortState = await panel.evaluate(async () => {
+      globalThis.__askStream.releaseSecond?.();
+      await new Promise((r) => setTimeout(r, 50));
+      return {
+        signalAborted: globalThis.__askStream.signalAborted,
+        readerClosed: globalThis.__askStream.readerClosed,
+        answerText: document.getElementById("ask-answer").textContent
+      };
+    });
+    expect(abortState).toEqual({
+      signalAborted: true,
+      readerClosed: true,
+      answerText: "Stopped."
+    });
+
+    // Repeat without Stop: full answer streams and Save button appears.
+    await panel.evaluate(() => { globalThis.__askStream.mode = "fast"; });
+    await panel.locator("#btn-ask").click();
+    await expect(panel.locator("#ask-answer")).toHaveText("First chunkSecond chunk");
+    await expect(panel.locator("#btn-ask-save")).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});

@@ -376,11 +376,20 @@ document.getElementById("btn-abort-ai")?.addEventListener("click", () => {
   Telemetry.endTask();
 });
 
+function createAbortError(signal) {
+  const reason = signal?.reason;
+  if (reason instanceof Error && reason.name === "AbortError") return reason;
+  const err = new Error(typeof reason === "string" ? reason : "The operation was aborted.");
+  err.name = "AbortError";
+  return err;
+}
+
 async function runObservablePrompt(session, prompt, options = {}) {
   const t0 = performance.now();
   const { label = "Gemini Nano Inference", responseConstraint, signal, onChunk } = options;
 
   try {
+    if (signal?.aborted) throw createAbortError(signal);
     let finalOutput = "";
     const promptOpts = {};
     if (responseConstraint) promptOpts.responseConstraint = responseConstraint;
@@ -388,22 +397,60 @@ async function runObservablePrompt(session, prompt, options = {}) {
 
     if (typeof session.promptStreaming === "function" && !responseConstraint) {
       const stream = session.promptStreaming(prompt, promptOpts);
-      for await (const chunk of stream) {
-        if (chunk.startsWith(finalOutput)) {
-          finalOutput = chunk;
-        } else {
-          finalOutput += chunk;
+      const iterator = stream[Symbol.asyncIterator]();
+      const closeStream = () => {
+        try {
+          Promise.resolve(iterator.return?.()).catch(() => {});
+        } catch {
+          // Ignore close errors during abort.
         }
-        Telemetry.updateStage(
-          `${label} (${finalOutput.length} chars)...`,
-          undefined,
-          finalOutput
-        );
-        if (onChunk) onChunk(finalOutput);
+      };
+      const onAbort = () => closeStream();
+      signal?.addEventListener("abort", onAbort, { once: true });
+      try {
+        while (true) {
+          if (signal?.aborted) throw createAbortError(signal);
+          const step = await (signal
+            ? new Promise((resolve, reject) => {
+                const abortWait = () => reject(createAbortError(signal));
+                if (signal.aborted) return abortWait();
+                signal.addEventListener("abort", abortWait, { once: true });
+                iterator.next().then(
+                  (val) => {
+                    signal.removeEventListener("abort", abortWait);
+                    resolve(val);
+                  },
+                  (err) => {
+                    signal.removeEventListener("abort", abortWait);
+                    reject(err);
+                  }
+                );
+              })
+            : iterator.next());
+          if (signal?.aborted) throw createAbortError(signal);
+          if (step.done) break;
+          const chunk = step.value;
+          if (chunk.startsWith(finalOutput)) {
+            finalOutput = chunk;
+          } else {
+            finalOutput += chunk;
+          }
+          Telemetry.updateStage(
+            `${label} (${finalOutput.length} chars)...`,
+            undefined,
+            finalOutput
+          );
+          if (onChunk) onChunk(finalOutput);
+        }
+      } finally {
+        signal?.removeEventListener("abort", onAbort);
+        if (signal?.aborted) closeStream();
       }
     } else {
       finalOutput = await session.prompt(prompt, promptOpts);
     }
+
+    if (signal?.aborted) throw createAbortError(signal);
 
     const durationMs = performance.now() - t0;
     Telemetry.updateTokenUsage(session);
@@ -416,6 +463,15 @@ async function runObservablePrompt(session, prompt, options = {}) {
 
     return finalOutput;
   } catch (err) {
+    if (err?.name === "AbortError" || signal?.aborted) {
+      Telemetry.logTrace({
+        type: "INFO",
+        title: `${label} Stopped`,
+        durationMs: performance.now() - t0,
+        details: "Canceled by user"
+      });
+      throw err?.name === "AbortError" ? err : createAbortError(signal);
+    }
     Telemetry.logTrace({
       type: "ERROR",
       title: `${label} Failed: ${redactSecrets(String(err.message))}`,
@@ -887,13 +943,23 @@ document.getElementById("btn-ask")?.addEventListener("click", async () => {
       label: "Ask",
       signal,
       onChunk: (text) => {
-        box.textContent = text;
+        if (!signal.aborted) box.textContent = text;
       }
     });
-    box.textContent = lastAskAnswer;
-    if (lastAskAnswer.trim()) saveBtn.style.display = "";
+    if (signal.aborted) {
+      lastAskAnswer = "";
+      box.textContent = "Stopped.";
+    } else {
+      box.textContent = lastAskAnswer;
+      if (lastAskAnswer.trim()) saveBtn.style.display = "";
+    }
   } catch (err) {
-    box.textContent = signal.aborted ? "Stopped." : describeTaskFailure(err, "Ask");
+    if (signal.aborted || err?.name === "AbortError") {
+      lastAskAnswer = "";
+      box.textContent = "Stopped.";
+    } else {
+      box.textContent = describeTaskFailure(err, "Ask");
+    }
   } finally {
     session?.destroy();
     Telemetry.endTask();

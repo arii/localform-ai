@@ -187,7 +187,7 @@ export function describeCloudFailure(err) {
 const CLOUD_OFF_MESSAGE =
   "On-device AI is unavailable and the cloud option is off, so nothing was sent. Turn on \"Allow cloud AI\" in the AI Model tab to use the cloud.";
 
-class HybridPromptSession {
+export class HybridPromptSession {
   constructor(firebase, ai, { systemPrompt, allowCloud } = {}) {
     this.firebase = firebase;
     this.allowCloud = allowCloud;
@@ -242,44 +242,111 @@ class HybridPromptSession {
     };
   }
 
+  createAbortError(signal) {
+    const reason = signal?.reason;
+    if (reason instanceof Error && reason.name === "AbortError") return reason;
+    const err = new Error(typeof reason === "string" ? reason : "The operation was aborted.");
+    err.name = "AbortError";
+    return err;
+  }
+
+  isAbortError(err, signal) {
+    return err?.name === "AbortError" || Boolean(signal?.aborted);
+  }
+
   async prompt(text, { responseConstraint, signal } = {}) {
+    if (signal?.aborted) throw this.createAbortError(signal);
     try {
       this.assertNoCloudLeak();
       // signal cancels the HTTP request; it cannot undo work the backend already started.
       const result = await this.getModel(responseConstraint).generateContent(this.buildRequest(text, responseConstraint), ...(signal ? [{ signal }] : []));
+      if (signal?.aborted) throw this.createAbortError(signal);
       const response = result.response;
       const total = response?.usageMetadata?.totalTokenCount;
       if (typeof total === "number") this.contextUsage = total;
       this.lastBackend = response?.inferenceSource ?? null;
       return response.text();
     } catch (err) {
-      if (err?.name !== 'AbortError') {
+      if (!this.isAbortError(err, signal)) {
         this.lastError = this.allowCloud ? describeCloudFailure(err) : CLOUD_OFF_MESSAGE;
         this.onError?.(this.lastError);
+        throw err;
       }
-      throw err;
+      throw err?.name === "AbortError" ? err : this.createAbortError(signal);
     }
   }
 
   // The panel's stream reader tolerates both cumulative and delta chunks;
-  // Firebase yields delta chunks.
-  async *promptStreaming(text, { responseConstraint } = {}) {
+  // Firebase yields delta chunks. Forward signal where supported, and close
+  // the stream reader immediately on abort so no further chunks are emitted.
+  async *promptStreaming(text, { responseConstraint, signal } = {}) {
+    if (signal?.aborted) throw this.createAbortError(signal);
+    let result;
+    let iterator;
+    let closed = false;
+    const closeIterator = () => {
+      if (closed) return;
+      closed = true;
+      try {
+        Promise.resolve(iterator?.return?.()).catch(() => {});
+      } catch {
+        // Ignore reader-close errors during cancellation.
+      }
+    };
+    const onAbort = () => closeIterator();
+    signal?.addEventListener("abort", onAbort, { once: true });
     try {
       this.assertNoCloudLeak();
-      const result = await this.getModel(responseConstraint).generateContentStream(this.buildRequest(text, responseConstraint));
-      for await (const chunk of result.stream) {
-        yield chunk.text();
+      // signal cancels the HTTP request where supported; it cannot undo work the backend already started.
+      result = await this.getModel(responseConstraint).generateContentStream(
+        this.buildRequest(text, responseConstraint),
+        ...(signal ? [{ signal }] : [])
+      );
+      if (signal?.aborted) {
+        result?.response?.catch?.(() => {});
+        throw this.createAbortError(signal);
       }
+      iterator = result.stream[Symbol.asyncIterator]();
+      while (true) {
+        if (signal?.aborted) throw this.createAbortError(signal);
+        const step = await (signal
+          ? new Promise((resolve, reject) => {
+              const abortWait = () => reject(this.createAbortError(signal));
+              if (signal.aborted) return abortWait();
+              signal.addEventListener("abort", abortWait, { once: true });
+              iterator.next().then(
+                (val) => {
+                  signal.removeEventListener("abort", abortWait);
+                  resolve(val);
+                },
+                (err) => {
+                  signal.removeEventListener("abort", abortWait);
+                  reject(err);
+                }
+              );
+            })
+          : iterator.next());
+        if (signal?.aborted) throw this.createAbortError(signal);
+        if (step.done) break;
+        yield step.value.text();
+      }
+      if (signal?.aborted) throw this.createAbortError(signal);
       const final = await result.response;
+      if (signal?.aborted) throw this.createAbortError(signal);
       const total = final?.usageMetadata?.totalTokenCount;
       if (typeof total === "number") this.contextUsage = total;
       this.lastBackend = final?.inferenceSource ?? null;
     } catch (err) {
-      if (err?.name !== 'AbortError') {
-        this.lastError = this.allowCloud ? describeCloudFailure(err) : CLOUD_OFF_MESSAGE;
-        this.onError?.(this.lastError);
+      if (this.isAbortError(err, signal)) {
+        result?.response?.catch?.(() => {});
+        throw err?.name === "AbortError" ? err : this.createAbortError(signal);
       }
+      this.lastError = this.allowCloud ? describeCloudFailure(err) : CLOUD_OFF_MESSAGE;
+      this.onError?.(this.lastError);
       throw err;
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+      if (signal?.aborted) closeIterator();
     }
   }
 
