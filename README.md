@@ -38,12 +38,12 @@ Deterministic form filling works out of the box on supported **desktop Google Ch
 
 Only needed if you want on-device essay drafting, source extraction, or Ask. Deterministic vault filling does not require it.
 
-1. Use an up-to-date **desktop Google Chrome** (Chrome 138+ for the stable extension Prompt API; Writer remains a developer-trial API). No experimental flags are required for the extension Prompt API.
+1. Use an up-to-date **desktop Google Chrome** (Chrome 138+ for the stable extension Prompt API; Writer is still a developer-trial API and may be unavailable even when Prompt works). No experimental flags are required for the extension Prompt API.
 2. Open the **AI Model** tab in the side panel and check each model's status:
    - `available`: ready for local use.
    - `downloadable` / `downloading`: click **Download models** (requires a user click and unmetered connection).
    - `unavailable`: check `chrome://on-device-internals` for device status/logs; do not bypass hardware checks.
-3. Chrome's current Gemini Nano hardware requirements: Windows 10/11, macOS 13+, Linux, or supported Chromebook Plus; **≥22 GB free** on the Chrome profile volume (Chrome evicts weights below 10 GB); and **>4 GB GPU VRAM** or **16 GB RAM with ≥4 CPU cores**. Mobile Chrome and non-Plus Chromebooks are not supported. Requirements checked against Chrome's [Prompt API documentation](https://developer.chrome.com/docs/ai/prompt-api) and [model-download guidance](https://developer.chrome.com/docs/ai/inform-users-of-model-download).
+3. Chrome's current Gemini Nano hardware requirements: Windows 10/11, macOS 13+, Linux, or supported Chromebook Plus; at least **22 GB free** on the Chrome profile volume (Chrome evicts weights below 10 GB); and either **more than 4 GB GPU VRAM** or **16 GB RAM with at least 4 CPU cores**. Mobile Chrome and non-Plus Chromebooks are not supported. Optional Firebase hybrid mode needs its own configuration and cloud connection; a successful cloud request does not prove Gemini Nano is available locally. Requirements checked against Chrome's [Prompt API documentation](https://developer.chrome.com/docs/ai/prompt-api) and [model-download guidance](https://developer.chrome.com/docs/ai/inform-users-of-model-download).
 
 ---
 
