@@ -4,31 +4,46 @@ LocalForm AI is a Chrome side panel that fills web forms from facts you saved, s
 
 How a first run goes: add a few facts (name, email, phone), open a form, press Auto-Fill, review the suggestions, then submit. Yes/no answers such as work authorization or sponsorship stay marked Unverified until you confirm that answer, and answers the vault cannot support are left empty.
 
-Privacy: by default the model runs on your device through Chrome's built-in Gemini Nano APIs. Fetching source pages and the optional Google Drive import use the network. Optional Firebase AI Logic configuration (see the hybrid mode section) can send prompt text to a cloud model, so read that section before enabling it.
+Privacy: by default the model runs on your device through Chrome's built-in Gemini Nano APIs. Fetching source pages and optional Google Drive import/sync use the network (see **Backup, Google Drive import, and Google Drive sync** below). Optional Firebase AI Logic configuration (see the hybrid mode section) can send prompt text to a cloud model, so read that section before enabling it.
 
 How it improves: after you submit, it records per field whether you kept, edited or cleared the fill (never the values). A learned rule is used only after you confirm it or three submissions agree.
 
-## Developer smoke test (about five minutes)
+## Start here: 5-minute preview first run (no model or cloud config required)
 
-For the automated Chromium smoke test, run `npm ci`, `npx playwright install chromium`,
-then `npm run test:e2e`. It builds and loads the unpacked extension, serves a local
-form, and checks vault persistence, form filling, and behavior without the Prompt API.
+Deterministic form filling works out of the box on supported **desktop Google Chrome** without downloading Gemini Nano, setting up Firebase, or signing in to Google Drive.
 
-1. `npm run build` — validates the manifest and referenced assets, writes the ready-to-load extension to `dist/` and packages `dist/localform-ai-extension.zip`.
-2. Load `dist/` into a supported desktop Chrome (see **Loading into Google Chrome** below). Prompt API support and model readiness are separate: eligible devices may still need to download Gemini Nano before local inference works.
-3. Serve the test fixtures over HTTP (fill outcomes only record on real hostnames, not `file://`): `python3 -m http.server 8000` from the repo root, then open `http://localhost:8000/tests/fixtures/greenhouse-form.html`.
-4. Open the LocalForm AI side panel, press **Start observing localhost**, and add 3 vault facts (for example your name, email and phone number).
-5. Fill the form, edit one filled field to a corrected value, then submit. The Fill tab records the outcome: `Last fill: N kept, M edited, K cleared`.
-6. In the Learned section, press **Confirm** on the new quarantined mapping and fill the form again: the corrected value is used and the kept-rate over recent fills goes up.
+1. **Install the extension unpacked:**
+   - **From a preview ZIP:** download and unzip `localform-ai-v<version>-preview.zip` (or build locally with `npm ci && npm run build`, which writes `dist/`).
+   - Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select the folder containing `manifest.json` (`dist/` for a local build, or the unzipped preview folder).
+   - Load the built directory, not `extension/`, so the generated matcher twin and optional Firebase SDK bundle are present.
+2. **Open a fictional form over HTTP** (fill outcomes only record on real hostnames, not `file://`):
+   - From a repo checkout: `python3 -m http.server 8000`, then open `http://localhost:8000/tests/fixtures/greenhouse-form.html` (or any practice web form).
+3. **Add fictional vault facts & fill:**
+   - Open the **LocalForm AI** side panel, add 3 fictional facts in **Vault** (for example `Alex Rivera`, `alex@example.com`, `555-0142`), and press **Start observing localhost** (optional, to test learning).
+   - Press **Auto-Fill**. Matching short fields fill immediately from your vault without any AI model.
+   - Without a ready model, the AI badge shows `AI Unavailable` (or `Downloadable`), long-form essay fields stay blank with a model-unavailable note, and **nothing is sent to the cloud**.
+4. **Verify learning (optional):**
+   - Edit one filled field to another saved vault value and submit the form. The **Fill** tab records `Last fill: N kept, M edited, K cleared` (classes only, never values).
+   - In **Learned**, press **Confirm** on the quarantined mapping and Auto-Fill again to see the corrected value applied.
 
-### Web-first sidepanel harness (no extension install)
+### Supported environments & simulator vs. real extension
 
-To run the side panel next to `tests/fixtures/greenhouse-form.html` in a plain Chrome tab without loading the MV3 extension:
+| Mode | What it runs | Model / network needed? |
+| --- | --- | --- |
+| **Desktop Chrome (unpacked preview / `dist/`)** | Real Manifest V3 extension; deterministic Auto-Fill works immediately | None for deterministic fill; optional on-device Gemini Nano (Chrome 138+ desktop) for essays/extraction; optional opt-in cloud/Drive |
+| **Web-first sidepanel simulator (`npm run harness`)** | **Simulator only** (no extension install) — serves `http://127.0.0.1:4173/` with `tests/fixtures/greenhouse-form.html` beside `extension/sidepanel.html`, backed by `harness/chrome-shim.js` (`localStorage`) | None; useful for UI/workflow testing without `chrome://extensions` (use **Reset Storage** to clear) |
+| **Automated Chromium e2e (`npm run test:e2e`)** | Runs `npm run build` then Playwright Chromium against both the unpacked MV3 extension and the web simulator | Requires `npm ci` and `npx playwright install chromium` |
 
-1. Run `npm run harness` (serves `http://127.0.0.1:4173/`, or pass `PORT=4174`).
-2. Open `http://127.0.0.1:4173/` — the fixture form sits on the left and the real `extension/sidepanel.html` sits on the right, backed by a harness-only `localStorage` shim in `harness/chrome-shim.js`.
-3. Run the same vault → observe → Auto-Fill → edit & submit → Confirm mapping → Reload Form → refill loop directly in the tab (use **Reset Storage** to clear harness state).
-4. `npm run test:e2e` verifies both the unpacked MV3 extension and this web harness end-to-end.
+### Optional: enabling on-device Chrome Built-in AI (Gemini Nano)
+
+Only needed if you want on-device essay drafting, source extraction, or Ask. Deterministic vault filling does not require it.
+
+1. Use an up-to-date **desktop Google Chrome** (Chrome 138+ for the stable extension Prompt API; Writer remains a developer-trial API). No experimental flags are required for the extension Prompt API.
+2. Open the **AI Model** tab in the side panel and check each model's status:
+   - `available`: ready for local use.
+   - `downloadable` / `downloading`: click **Download models** (requires a user click and unmetered connection).
+   - `unavailable`: check `chrome://on-device-internals` for device status/logs; do not bypass hardware checks.
+3. Chrome's current Gemini Nano hardware requirements: Windows 10/11, macOS 13+, Linux, or supported Chromebook Plus; **≥22 GB free** on the Chrome profile volume (Chrome evicts weights below 10 GB); and **>4 GB GPU VRAM** or **16 GB RAM with ≥4 CPU cores**. Mobile Chrome and non-Plus Chromebooks are not supported. Requirements checked against Chrome's [Prompt API documentation](https://developer.chrome.com/docs/ai/prompt-api) and [model-download guidance](https://developer.chrome.com/docs/ai/inform-users-of-model-download).
 
 ---
 
@@ -95,7 +110,7 @@ Model inference runs on-device by default via Chrome's built-in Gemini Nano APIs
 
 Setup and requirements:
 
-- **Installable without any config:** `npm install && npm run build`, then load `dist/` unpacked (steps below). This build has no Firebase config, no keys and no cloud calls. It uses Chrome's built-in Gemini Nano only. When Gemini Nano is unavailable, the AI Model badge shows "AI Unavailable". Auto-Fill still fills fields that match saved facts and reports a model error if it tries to draft an answer; nothing is sent anywhere.
+- **Installable without any config:** `npm ci && npm run build`, then load `dist/` unpacked (see **Start here** above). This build has no Firebase config, no keys and no cloud calls. It uses Chrome's built-in Gemini Nano only. When Gemini Nano is unavailable, the AI Model badge shows "AI Unavailable". Auto-Fill still fills fields that match saved facts and reports a model error if it tries to draft an answer; nothing is sent anywhere.
 - **Optional cloud setup.** The cloud path uses your own Firebase project and config; the lab project's web config and App Check debug token are not in the repository. To use the Firebase AI Logic path, create a Firebase project with AI Logic enabled, copy `extension/lib/firebase-config.example.js` to `extension/lib/firebase-config.js`, fill in your own web config (and optionally your own App Check debug token), then rebuild. Do not commit that file. Billing depends on your provider and models; see https://firebase.google.com/docs/ai-logic/pricing.
 - **Cloud is opt-in, then asks every time.** Cloud requests happen only when you turn on "Allow cloud AI" in the AI Model tab (stored locally, off by default). Even then, drafting an essay answer shows a notice and waits for "Send and draft". The notice names what leaves the device: an excerpt of the page text (up to 2500 characters), the question, and the vault facts used. Each cloud response is capped at 4096 output tokens. The only request made before that choice is the App Check token exchange, which carries no page text or prompt. If one essay field fails, the drafts for the other fields are still shown.
 - **Answer guard.** Drafted sentences about the organization or the user are kept only if their words overlap the page text or the saved vault. First-person sentences must be covered by a single vault line, and "we/our/us" sentences are dropped. Every draft is shown for review and is filled only after you accept it.
@@ -139,55 +154,40 @@ Use `npm run build:preview` whenever producing a shareable artifact. Unlike `npm
 
 ---
 
-## Loading into Google Chrome
+## Backup, Google Drive import, and Google Drive sync (optional)
 
-1. Use an up-to-date **desktop Google Chrome**. The Prompt API is stable for extensions from **Chrome 138**; the web-page API has a separate Chrome 148 baseline. No experimental flags are required for the stable extension Prompt API. Writer is still a developer-trial API and may be unavailable even when Prompt works.
-2. Run `npm install` and `npm run build` from the repository root. Open `chrome://extensions/`, enable **Developer mode**, click **Load unpacked**, and select `dist/`. Load the built directory, not the source `extension/`, so the optional Firebase SDK bundle is present.
-3. Open the **LocalForm AI Side Panel**, then the **AI Model** tab. Check each model separately:
-   - `available`: ready for local use.
-   - `downloadable` or `downloading`: click **Download models** if the download has not started, then wait for completion. Initial download needs a user click and an unmetered connection. API support alone does not mean the model has downloaded.
-   - `unavailable`: Chrome cannot use that model with the current device/options. This does not identify the exact cause. Check `chrome://on-device-internals` for model status and logs; do not bypass hardware requirements.
-4. For Gemini Nano, Chrome currently requires Windows 10/11, macOS 13+, Linux, or a supported Chromebook Plus; at least **22 GB free** on the Chrome-profile volume; and either **more than 4 GB GPU VRAM** or **16 GB RAM with at least 4 CPU cores**. Mobile Chrome and non-Plus Chromebooks are not supported. Chrome removes the model if free space falls below 10 GB after download, so a later download may be needed. Initial download needs network access; local model inference after download does not. Other extension features can still use the network.
+Three separate features handle moving vault data — they have different network and Google Drive scopes:
 
-Optional Firebase hybrid mode needs its own configuration and cloud connection. A successful cloud request does not prove Gemini Nano is available locally, and a model initialization failure does not establish cloud reliance.
+| Feature | Where in UI | Network / OAuth scope | What leaves the device |
+| --- | --- | --- | --- |
+| **JSON backup** (`Export JSON` / `Import JSON`) | Vault → Backup and sync | None (local file only) | Nothing leaves your machine |
+| **Google Drive source import** | Observer → Learn from my sources | `drive.readonly` (read-only) | Search query / file IDs only; fetches selected Docs/text files (≤500 KB, max 5/run) into the paste box for review; **never writes to Drive or the vault** |
+| **Google Drive Vault Sync** (`Sync with Google Drive`) | Vault → Backup and sync | `drive.appdata` (**read + write** to hidden `appDataFolder`) | Uploads `localform-sync.json` (see exact payload below) to your Drive `appDataFolder` via pull → merge → push |
 
-Requirements checked against Chrome's [Prompt API documentation](https://developer.chrome.com/docs/ai/prompt-api) and [model-download guidance](https://developer.chrome.com/docs/ai/inform-users-of-model-download). Model availability also depends on the requested language/options. Other built-in APIs have their own [release status](https://developer.chrome.com/docs/ai/built-in-apis).
+### What Drive Vault Sync uploads (`localform-sync.json`)
 
----
+Pressing **Sync with Google Drive** pulls `localform-sync.json` from your Drive `appDataFolder`, merges per-entry changes locally, and uploads the merged JSON payload (`buildPayload` in `extension/lib/drive-sync.js`):
 
-## Directory Structure
+- `schemaVersion` and `updatedAt` timestamp
+- `userContextVault` — your saved vault entries (including their values)
+- `learnedMappings` — field signatures, target entry IDs/keys, hosts, and hit/clean counts (no form values)
+- `learnedAliases` — alias strings and entry IDs/keys
+- `promptGuidance` — your global and per-prompt guidance text
+- `fillOutcomes` — kept/edited/cleared outcome records (no form values)
+- `tombstones` — deletion IDs/timestamps so deleted entries stay deleted across browsers
 
-```text
-localform-ai/
-├── package.json               # Build and syntax test scripts
-├── eval/                      # Offline fill-accuracy eval (run-eval.mjs, eval-vault.json, last-run.json)
-├── scripts/
-│   └── build.mjs             # Validation, asset packaging, and zip builder
-├── extension/                 # Source extension files (Manifest V3)
-│   ├── manifest.json         # Extension manifest
-│   ├── service-worker.js     # Background worker, badge updates, observation relay
-│   ├── content-script.js     # DOM scanner, React-safe hydrator, submit observer
-│   ├── sidepanel.html        # Clean tabbed Side Panel UI
-│   ├── sidepanel.css         # Modern dark theme styles
-│   ├── sidepanel.js          # Controller connecting Prompt & Summarizer APIs
-│   └── icons/
-│       ├── icon16.png
-│       ├── icon48.png
-│       └── icon128.png
-├── dist/                     # Built and validated unpacked extension + zip
-└── technical_specs.md        # Complete PRD and technical design document
-```
+`pendingDeltas` (unapproved items in the Review & Merge Queue) are **not** uploaded.
 
-## Google Drive import setup
+### OAuth client prerequisites & common failures
 
-Drive import uses `chrome.identity.getAuthToken`, which reads the client from `oauth2.client_id` in `extension/manifest.json`. The repo ships the placeholder `YOUR_CLIENT_ID.apps.googleusercontent.com`, which the extension treats as unset (the Drive button stays disabled). To enable it, reuse your existing Chrome OAuth client or create one:
+`extension/manifest.json` ships a configured `oauth2.client_id` with both `https://www.googleapis.com/auth/drive.readonly` and `https://www.googleapis.com/auth/drive.appdata`. **A configured client ID does not mean external preview users can sign in:** while the Google Cloud OAuth consent screen is in Testing mode, only explicitly added Test users can authenticate. To use Drive import or sync with your own Google Cloud project:
 
-1. In Google Cloud Console, open the project that owns the client and enable the **Google Drive API** (APIs & Services, Library).
-2. Under APIs & Services, Credentials, create (or reuse) an OAuth client of type **Chrome Extension** and set its **Item ID** to this extension's ID (shown at `chrome://extensions`). Load the extension with a stable ID, for example by adding a `key` to the manifest, so the ID does not change between installs.
-3. On the OAuth consent screen, add the `https://www.googleapis.com/auth/drive.readonly` scope. While the app is in Testing, add your Google account under **Test users**.
-4. Put the client ID in `oauth2.client_id` in `extension/manifest.json` and rebuild with `npm run check`.
+1. In Google Cloud Console, enable the **Google Drive API** (APIs & Services → Library).
+2. Under APIs & Services → Credentials, create a **Chrome Extension** OAuth client (Web or Desktop client types will not work with `chrome.identity.getAuthToken`) bound to your extension's Item ID from `chrome://extensions`.
+3. On the OAuth consent screen, add `https://www.googleapis.com/auth/drive.readonly` (for import) and `https://www.googleapis.com/auth/drive.appdata` (for sync), and add your Google account under **Test users** while in Testing mode.
+4. Put your client ID in `oauth2.client_id` in `extension/manifest.json` and rebuild with `npm run check`.
 
-An OAuth client of type Web or Desktop will not work with `getAuthToken`; it must be the Chrome Extension type bound to the extension ID.
+Common sync/import failures surfaced in the UI: not signed in to Chrome/Google (`not-signed-in`), permission prompt declined (`scope-denied`), Drive API disabled or account not on the OAuth Test users list (`api-disabled` / `forbidden`), Drive storage full (`quota`), rate limiting (`rate-limited`), network unreachable (`network`), or a newer sync schema version (`schema-mismatch`, which leaves local data untouched).
 
 ## License
 
