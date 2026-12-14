@@ -303,7 +303,14 @@ Npm scripts in `package.json` (run from the repository root):
 
 - `npm run build` (`scripts/build.mjs`) — validates the manifest and asset
   references, emits `extension/lib/matcher.legacy.js`, bundles the optional
-  Firebase AI Logic SDK when installed, and packages `dist/`.
+  Firebase AI Logic SDK, and writes the developer build to `dist/` plus
+  `dist/localform-ai-extension.zip` (pure-Node deterministic ZIP; fails loudly
+  on error).
+- `npm run build:preview` (`scripts/build.mjs --preview`) — produces the
+  config-free distributable preview in `dist/preview/unpacked/` and
+  `dist/preview/localform-ai-v<version>-preview.zip` with `manifest.json` at
+  the archive root, deliberately excluding local `firebase-config.js`,
+  dotfiles, and developer backup files.
 - `npm run test:syntax` — runs `node --check` on the enumerated entrypoints:
   `extension/service-worker.js`, `extension/content-script.js`,
   `extension/sidepanel.js`, `extension/lib/matcher.legacy.js`,
