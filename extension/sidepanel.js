@@ -390,6 +390,9 @@ async function runObservablePrompt(session, prompt, options = {}) {
     if (typeof session.promptStreaming === "function" && !responseConstraint) {
       const stream = session.promptStreaming(prompt, promptOpts);
       for await (const chunk of stream) {
+        // Stop breaks the consume loop even if the session keeps yielding;
+        // the abort throw below keeps partial text from being committed.
+        if (signal?.aborted) break;
         if (chunk.startsWith(finalOutput)) {
           finalOutput = chunk;
         } else {
@@ -402,6 +405,9 @@ async function runObservablePrompt(session, prompt, options = {}) {
         );
         if (onChunk) onChunk(finalOutput);
       }
+      // A canceled run commits nothing: callers map the abort to "Stopped.",
+      // and runFieldDraft treats it as a whole-run stop, not a field failure.
+      if (signal?.aborted) throw signal.reason;
     } else {
       finalOutput = await session.prompt(prompt, promptOpts);
     }
@@ -417,6 +423,9 @@ async function runObservablePrompt(session, prompt, options = {}) {
 
     return finalOutput;
   } catch (err) {
+    // An expected Stop is not a model failure: no error trace, just rethrow
+    // for the caller's stopped mapping.
+    if (signal?.aborted) throw err;
     Telemetry.logTrace({
       type: "ERROR",
       title: `${label} Failed: ${redactSecrets(String(err.message))}`,
@@ -2451,7 +2460,8 @@ async function preDraftTailoredCoverLetter(ctx, vault) {
     }
   } catch (err) {
     console.warn("Background cover letter pre-draft failed:", err);
-    if (badgeEl) badgeEl.textContent = describeTaskFailure(err, "Cover letter pre-draft");
+    // A user Stop is neither a failure nor a result: leave the badge alone.
+    if (badgeEl && err?.name !== "AbortError") badgeEl.textContent = describeTaskFailure(err, "Cover letter pre-draft");
   } finally {
     session?.destroy?.();
     Telemetry.endTask();

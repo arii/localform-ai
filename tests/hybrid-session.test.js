@@ -302,3 +302,45 @@ describe("cloud is opt-in", () => {
     expect(session.lastError).toMatch(/Allow cloud AI/);
   });
 });
+
+  it("promptStreaming forwards the abort signal to the transport", async () => {
+    const firebase = fakeFirebase();
+    loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG });
+    loadFirebaseBundle.mockResolvedValue(firebase);
+    const session = await createHybridPromptSession({ allowCloud: true });
+    const ctrl = new AbortController();
+    const seen = [];
+    for await (const chunk of session.promptStreaming("hi", { signal: ctrl.signal })) seen.push(chunk);
+    expect(seen.join("")).toBe("hello");
+    const [, opts] = firebase.__model.generateContentStream.mock.calls[0];
+    expect(opts).toEqual({ signal: ctrl.signal });
+  });
+
+  it("promptStreaming stops delivering after Stop and records no failure", async () => {
+    const firebase = fakeFirebase();
+    loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG });
+    loadFirebaseBundle.mockResolvedValue(firebase);
+    const session = await createHybridPromptSession({ allowCloud: true });
+    const ctrl = new AbortController();
+    const seen = [];
+    for await (const chunk of session.promptStreaming("hi", { signal: ctrl.signal })) {
+      seen.push(chunk);
+      ctrl.abort();
+    }
+    expect(seen).toEqual(["he"]);
+    expect(session.lastError ?? null).toBeNull();
+  });
+
+  it("promptStreaming with an already-aborted signal delivers nothing", async () => {
+    const firebase = fakeFirebase();
+    loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG });
+    loadFirebaseBundle.mockResolvedValue(firebase);
+    const session = await createHybridPromptSession({ allowCloud: true });
+    const ctrl = new AbortController();
+    ctrl.abort();
+    const seen = [];
+    for await (const chunk of session.promptStreaming("hi", { signal: ctrl.signal })) seen.push(chunk);
+    expect(seen).toEqual([]);
+    expect(session.lastError ?? null).toBeNull();
+    expect(session.contextUsage ?? null).toBeNull();
+  });

@@ -263,13 +263,19 @@ class HybridPromptSession {
 
   // The panel's stream reader tolerates both cumulative and delta chunks;
   // Firebase yields delta chunks.
-  async *promptStreaming(text, { responseConstraint } = {}) {
+  // Cancellation contract (same as prompt): the signal reaches the transport
+  // where supported, and the reader stops delivering regardless — a Stop
+  // never leaks later chunks, and an abort is never recorded as a failure.
+  async *promptStreaming(text, { responseConstraint, signal } = {}) {
     try {
       this.assertNoCloudLeak();
-      const result = await this.getModel(responseConstraint).generateContentStream(this.buildRequest(text, responseConstraint));
+      const result = await this.getModel(responseConstraint).generateContentStream(
+        this.buildRequest(text, responseConstraint), ...(signal ? [{ signal }] : []));
       for await (const chunk of result.stream) {
+        if (signal?.aborted) return;
         yield chunk.text();
       }
+      if (signal?.aborted) return;
       const final = await result.response;
       const total = final?.usageMetadata?.totalTokenCount;
       if (typeof total === "number") this.contextUsage = total;
