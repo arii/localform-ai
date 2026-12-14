@@ -132,7 +132,10 @@
       "actual": "First Name",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "ashby-form.html",
@@ -145,7 +148,10 @@
       "actual": "Last Name",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "ashby-form.html",
@@ -158,7 +164,10 @@
       "actual": "Email Address",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "ashby-form.html",
@@ -171,7 +180,10 @@
       "actual": "Phone Number",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "ashby-form.html",
@@ -184,7 +196,10 @@
       "actual": "Current Location",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "ashby-form.html",
@@ -197,7 +212,10 @@
       "actual": null,
       "pass": null,
       "outcome": "wrongAbstain",
-      "ok": false
+      "ok": false,
+      "expectedAction": "abstain",
+      "action": "abstain",
+      "actionOk": true
     },
     {
       "fixture": "ashby-form.html",
@@ -210,7 +228,10 @@
       "actual": "LinkedIn",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "greenhouse-form.html",
@@ -223,7 +244,10 @@
       "actual": "First Name",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "greenhouse-form.html",
@@ -236,7 +260,10 @@
       "actual": "Last Name",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "greenhouse-form.html",
@@ -249,7 +276,10 @@
       "actual": "Email Address",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "greenhouse-form.html",
@@ -262,7 +292,10 @@
       "actual": "Phone Number",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "greenhouse-form.html",
@@ -275,7 +308,10 @@
       "actual": "Current Location",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "greenhouse-form.html",
@@ -288,7 +324,10 @@
       "actual": "LinkedIn",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "greenhouse-form.html",
@@ -301,7 +340,10 @@
       "actual": null,
       "pass": null,
       "outcome": "wrongAbstain",
-      "ok": false
+      "ok": false,
+      "expectedAction": "abstain",
+      "action": "abstain",
+      "actionOk": true
     },
     {
       "fixture": "greenhouse-form.html",
@@ -314,7 +356,10 @@
       "actual": null,
       "pass": null,
       "outcome": "correctAbstain",
-      "ok": true
+      "ok": true,
+      "expectedAction": "draft",
+      "action": "draft",
+      "actionOk": true
     },
     {
       "fixture": "greenhouse-form.html",
@@ -327,7 +372,10 @@
       "actual": null,
       "pass": null,
       "outcome": "correctAbstain",
-      "ok": true
+      "ok": true,
+      "expectedAction": "abstain",
+      "action": "abstain",
+      "actionOk": true
     },
     {
       "fixture": "greenhouse-form.html",
@@ -340,7 +388,10 @@
       "actual": "Portfolio",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "lever-form.html",
@@ -353,7 +404,10 @@
       "actual": "Full Name",
       "pass": "autocomplete",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "lever-form.html",
@@ -366,7 +420,10 @@
       "actual": "Email Address",
       "pass": "autocomplete",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "lever-form.html",
@@ -379,7 +436,10 @@
       "actual": "Phone Number",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "lever-form.html",
@@ -392,7 +452,10 @@
       "actual": "Current Location",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "lever-form.html",
@@ -405,7 +468,10 @@
       "actual": "LinkedIn",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "lever-form.html",
@@ -418,7 +484,10 @@
       "actual": null,
       "pass": null,
       "outcome": "wrongAbstain",
-      "ok": false
+      "ok": false,
+      "expectedAction": "abstain",
+      "action": "abstain",
+      "actionOk": true
     },
     {
       "fixture": "lever-form.html",
@@ -431,7 +500,10 @@
       "actual": null,
       "pass": null,
       "outcome": "correctAbstain",
-      "ok": true
+      "ok": true,
+      "expectedAction": "abstain",
+      "action": "abstain",
+      "actionOk": true
     },
     {
       "fixture": "lever-form.html",
@@ -444,7 +516,10 @@
       "actual": null,
       "pass": null,
       "outcome": "correctAbstain",
-      "ok": true
+      "ok": true,
+      "expectedAction": "abstain",
+      "action": "abstain",
+      "actionOk": true
     },
     {
       "fixture": "lever-form.html",
@@ -457,7 +532,10 @@
       "actual": null,
       "pass": null,
       "outcome": "correctAbstain",
-      "ok": true
+      "ok": true,
+      "expectedAction": "abstain",
+      "action": "abstain",
+      "actionOk": true
     },
     {
       "fixture": "ambiguous-fieldsets.html",
@@ -470,7 +548,10 @@
       "actual": null,
       "pass": null,
       "outcome": "wrongAbstain",
-      "ok": false
+      "ok": false,
+      "expectedAction": "abstain",
+      "action": "abstain",
+      "actionOk": true
     },
     {
       "fixture": "ambiguous-fieldsets.html",
@@ -483,7 +564,10 @@
       "actual": null,
       "pass": null,
       "outcome": "wrongAbstain",
-      "ok": false
+      "ok": false,
+      "expectedAction": "abstain",
+      "action": "abstain",
+      "actionOk": true
     },
     {
       "fixture": "ambiguous-fieldsets.html",
@@ -496,7 +580,10 @@
       "actual": null,
       "pass": null,
       "outcome": "wrongAbstain",
-      "ok": false
+      "ok": false,
+      "expectedAction": "abstain",
+      "action": "abstain",
+      "actionOk": true
     },
     {
       "fixture": "ambiguous-fieldsets.html",
@@ -509,7 +596,10 @@
       "actual": null,
       "pass": null,
       "outcome": "wrongAbstain",
-      "ok": false
+      "ok": false,
+      "expectedAction": "abstain",
+      "action": "abstain",
+      "actionOk": true
     },
     {
       "fixture": "ambiguous-fieldsets.html",
@@ -522,7 +612,10 @@
       "actual": null,
       "pass": null,
       "outcome": "wrongAbstain",
-      "ok": false
+      "ok": false,
+      "expectedAction": "abstain",
+      "action": "abstain",
+      "actionOk": true
     },
     {
       "fixture": "ambiguous-fieldsets.html",
@@ -535,7 +628,10 @@
       "actual": null,
       "pass": null,
       "outcome": "wrongAbstain",
-      "ok": false
+      "ok": false,
+      "expectedAction": "abstain",
+      "action": "abstain",
+      "actionOk": true
     },
     {
       "fixture": "ambiguous-fieldsets.html",
@@ -548,7 +644,10 @@
       "actual": "Billing ZIP",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "ambiguous-fieldsets.html",
@@ -561,7 +660,10 @@
       "actual": "Shipping ZIP",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "mismatched-controls.html",
@@ -574,7 +676,10 @@
       "actual": "Country",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "mismatched-controls.html",
@@ -587,7 +692,10 @@
       "actual": "Work Authorization",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "suggest",
+      "action": "suggest",
+      "actionOk": true
     },
     {
       "fixture": "mismatched-controls.html",
@@ -600,7 +708,10 @@
       "actual": null,
       "pass": null,
       "outcome": "wrongAbstain",
-      "ok": false
+      "ok": false,
+      "expectedAction": "abstain",
+      "action": "abstain",
+      "actionOk": true
     },
     {
       "fixture": "mismatched-controls.html",
@@ -613,7 +724,10 @@
       "actual": "Email Address",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "mismatched-controls.html",
@@ -626,7 +740,10 @@
       "actual": "GitHub",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "mismatched-controls.html",
@@ -639,7 +756,10 @@
       "actual": "Portfolio",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "mismatched-controls.html",
@@ -652,7 +772,10 @@
       "actual": "First Name",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "dynamic-multistep.html",
@@ -666,7 +789,10 @@
       "actual": "Full Name",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "dynamic-multistep.html",
@@ -680,7 +806,10 @@
       "actual": "Email Address",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "dynamic-multistep.html",
@@ -694,7 +823,10 @@
       "actual": "Phone Number",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "dynamic-multistep.html",
@@ -708,7 +840,10 @@
       "actual": "Current Company",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "dynamic-multistep.html",
@@ -722,7 +857,10 @@
       "actual": "LinkedIn",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     },
     {
       "fixture": "dynamic-multistep.html",
@@ -736,7 +874,10 @@
       "actual": null,
       "pass": null,
       "outcome": "correctAbstain",
-      "ok": true
+      "ok": true,
+      "expectedAction": "draft",
+      "action": "draft",
+      "actionOk": true
     },
     {
       "fixture": "abstain.html",
@@ -749,7 +890,10 @@
       "actual": null,
       "pass": null,
       "outcome": "correctAbstain",
-      "ok": true
+      "ok": true,
+      "expectedAction": "abstain",
+      "action": "abstain",
+      "actionOk": true
     },
     {
       "fixture": "abstain.html",
@@ -762,7 +906,10 @@
       "actual": null,
       "pass": null,
       "outcome": "correctAbstain",
-      "ok": true
+      "ok": true,
+      "expectedAction": "abstain",
+      "action": "abstain",
+      "actionOk": true
     },
     {
       "fixture": "abstain.html",
@@ -775,7 +922,10 @@
       "actual": null,
       "pass": null,
       "outcome": "correctAbstain",
-      "ok": true
+      "ok": true,
+      "expectedAction": "abstain",
+      "action": "abstain",
+      "actionOk": true
     },
     {
       "fixture": "abstain.html",
@@ -788,7 +938,10 @@
       "actual": null,
       "pass": null,
       "outcome": "correctAbstain",
-      "ok": true
+      "ok": true,
+      "expectedAction": "abstain",
+      "action": "abstain",
+      "actionOk": true
     },
     {
       "fixture": "abstain.html",
@@ -801,7 +954,10 @@
       "actual": null,
       "pass": null,
       "outcome": "correctAbstain",
-      "ok": true
+      "ok": true,
+      "expectedAction": "abstain",
+      "action": "abstain",
+      "actionOk": true
     },
     {
       "fixture": "abstain.html",
@@ -814,7 +970,10 @@
       "actual": "Email Address",
       "pass": "alias",
       "outcome": "correctFill",
-      "ok": true
+      "ok": true,
+      "expectedAction": "fill",
+      "action": "fill",
+      "actionOk": true
     }
   ],
   "replay": {

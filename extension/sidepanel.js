@@ -3,8 +3,7 @@
 // Implements Phases 1 through 7 for Chrome's Built-in On-Device AI
 // ============================================================================
 
-import { matchField } from "./lib/matcher.js";
-import { deriveNamePart } from "./lib/name-parts.js";
+import { applyFieldDecision, decideFieldAction } from "./lib/field-decisions.js";
 import { checkGrounding, groundedEntries, pageFactLines, isCommitmentQuery, isConsentField, isUserConfirmed, makeSuggestion, supportedSentences } from "./lib/answer-policy.js";
 import { createHybridPromptSession, getHybridStatus, isHybridConfigured } from "./lib/hybrid-session.js";
 import { deduplicateVault, sanitizeVaultEntries, describeVaultImport } from "./lib/vault.js";
@@ -1544,89 +1543,7 @@ document.getElementById("btn-autofill-now").addEventListener("click", async () =
     for (let i = 0; i < doc.fields.length; i++) {
       const field = doc.fields[i];
 
-      // Rule A: Skip conditional follow-up fields ("If so, ...", "If yes, ...") when preceding boolean field is false ("No")
-      if (/^(if so|if yes|if applicable|please specify if)/i.test((field.query || "").trim())) {
-        const prevField = i > 0 ? doc.fields[i - 1] : null;
-        if (!prevField || prevField.value === false || prevField.value === "No" || prevField.value === null || prevField.value === "") {
-          field.value = ""; // Explicitly leave blank
-          field.skipLLM = true;
-          continue;
-        }
-      }
-
-      if (field.skipLLM) continue;
-      if (field.value !== null && field.value !== undefined && field.value !== "" && field.value !== false) continue;
-
-      const q = (field.query || "").toLowerCase().trim();
-
-      // Rule B: Expand long-form / open-ended synthesis detection to catch project & engineering prompts:
-      const isLongFormEssay =
-        field.inputType === "textarea" ||
-        /cover letter|why do you|why are you|motivation|share something cool|something you've built|tell us about|describe a project|what failed|note to hiring|additional info|why openmind|why us/i.test(q);
-
-      if (isLongFormEssay) {
-        // If vault has a direct deterministic match for this essay/project prompt (e.g. "Share something cool you've built"), use it!
-        const essayMatch = matchField(fieldMatchInput(field, q), userContextVault, matchOpts);
-        const matchedVaultEssay = essayMatch ? essayMatch.entry.value : null;
-        if (essayMatch) tagMatch(field, essayMatch);
-        if (matchedVaultEssay) {
-          field.value = matchedVaultEssay;
-          field.confidence = essayMatch.confidence;
-          continue;
-        }
-
-        // If we already pre-drafted a tailored cover letter for activeSessionContext, use it in 0ms!
-        if (activeSessionContext?.preDraftedCoverLetter && /cover letter|note|motivation|why/i.test(q)) {
-          suggestions.push(makeSuggestion(field, { value: activeSessionContext.preDraftedCoverLetter, source: "ai-draft", reason: "AI draft, needs your review" }));
-        } else {
-          longFormFields.push(field);
-        }
-        continue;
-      }
-
-      // Consent and legal acknowledgments are never filled automatically.
-      if (isConsentField(field)) {
-        field.value = "";
-        field.skipLLM = true;
-        continue;
-      }
-
-      // Substantive commitments: filled only from an entry the user explicitly
-      // confirmed. Anything else (legacy or model-extracted) is at most an
-      // unverified suggestion; no match leaves the field empty. No model is used.
-      if (isCommitmentQuery(q)) {
-        const m = matchField(fieldMatchInput(field, q), userContextVault, matchOpts);
-        if (m && isUserConfirmed(m.entry, field.query)) {
-          tagMatch(field, m);
-          field.value = m.entry.value;
-          field.confidence = m.confidence;
-        } else if (m) {
-          suggestions.push(makeSuggestion(field, { value: m.entry.value, source: "vault", entry: m.entry, reason: m.entry.userConfirmation ? "Confirmed for a different question, not this one" : "Unverified, confirm or edit" }));
-        }
-        field.skipLLM = true;
-        continue;
-      }
-
-      // Deterministic match for standard atomic inputs
-      const atomicMatch = matchField(fieldMatchInput(field, q), userContextVault, matchOpts);
-      if (atomicMatch) {
-        const { entry, pass, confidence } = atomicMatch;
-        tagMatch(field, atomicMatch);
-        if (pass === "autocomplete") {
-          field.value = entry.value;
-        } else if (field.inputType === "checkbox") {
-          field.value = /^(yes|true|1)$/i.test(String(entry.value).trim());
-        } else {
-          field.value = entry.value;
-        }
-        field.confidence = confidence;
-      } else {
-        const part = deriveNamePart(q, userContextVault);
-        if (part) {
-          field.value = part.value; // no entryId/pass: never learned as a mapping
-          derivedNotes.push(`${field.query}: derived from your vault entry "${part.fromKey}" (split of two words)`);
-        }
-      }
+      applyFieldDecision(field, decideFieldAction(field, i, doc.fields, { vault: userContextVault, matchOpts, activeCtx: activeSessionContext }), { suggestions, longFormFields, derivedNotes });
     }
 
     // 3. Immediately hydrate Stage 1 fields on the live DOM so user sees instant results (<15ms)!
@@ -1776,27 +1693,6 @@ async function renderFillStats() {
   }
 }
 renderFillStats();
-
-// Input for matchField. name/type rebuild the signature the content script
-// records at submit time (type is the element's type attribute or tag name).
-function fieldMatchInput(field, label) {
-  const t = field.inputType || "";
-  const type = t.startsWith("select") ? "select" : t === "radio-group" ? "radio" : t;
-  return {
-    label,
-    autocomplete: field.constraints?.autocomplete,
-    name: field.locator?.name || "",
-    type
-  };
-}
-
-// Tag a doc field with the vault entry and pass that filled it, so the content
-// script can report the outcome after submit.
-function tagMatch(field, match) {
-  field.entryId = match.entry.id;
-  field.entryKey = match.entry.key;
-  field.pass = match.pass;
-}
 
 // Phase 3: Manual JSON Import
 document.getElementById("btn-run-manual-import").addEventListener("click", async () => {

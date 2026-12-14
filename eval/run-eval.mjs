@@ -11,6 +11,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Window } from "happy-dom";
 import { fieldSignature, matchField, resolveLabel } from "../extension/lib/matcher.js";
+import { decideFieldAction } from "../extension/lib/field-decisions.js";
 import { QUARANTINE_CLEAN_USES, confirmMapping, learnFromOutcomes } from "../extension/lib/mappings.js";
 import { buildOutcomeRecords } from "../extension/lib/outcomes.js";
 
@@ -102,6 +103,10 @@ export function runEval({ vault, learned = null } = {}) {
       const match = matchField({ label, autocomplete, name: el.getAttribute("name") || "", type: el.type || el.tagName.toLowerCase() }, activeVault, { learned, host: fixtureHost(fill.fixture) });
       const actual = match ? match.entry.key : null;
       const outcome = scoreOutcome(fill.expect, actual);
+      // The production Stage 1 decision for the same control, so a matcher
+      // regression that never changes a fill cannot hide behind the score.
+      const probe = { query: label, inputType: el.type || el.tagName.toLowerCase(), value: null, constraints: { autocomplete }, locator: { name: el.getAttribute("name") || "" } };
+      const { action } = decideFieldAction(probe, 0, [probe], { vault: activeVault, matchOpts: { learned, host: fixtureHost(fill.fixture) } });
       results.push({
         fixture: fill.fixture,
         field: fill.field,
@@ -112,7 +117,10 @@ export function runEval({ vault, learned = null } = {}) {
         actual,
         pass: match ? match.pass : null,
         outcome,
-        ok: outcome === "correctFill" || outcome === "correctAbstain"
+        ok: outcome === "correctFill" || outcome === "correctAbstain",
+        expectedAction: fill.expectAction || null,
+        action,
+        actionOk: fill.expectAction == null || fill.expectAction === action
       });
     }
   } finally {

@@ -28,6 +28,15 @@ describe("fill accuracy eval", () => {
     expect(broken.total.accuracy).toBeLessThan(readBaseline().total.accuracy);
   });
 
+  it("every fixture field takes the committed production action", () => {
+    const run = runEval();
+    expect(run.results.length).toBeGreaterThan(0);
+    for (const r of run.results) {
+      expect(r.expectedAction, `${r.fixture} ${JSON.stringify(r.field)} has a committed action`).toBeTruthy();
+      expect(r.actionOk, `${r.fixture} ${JSON.stringify(r.field)}: expected ${r.expectedAction}, production decides ${r.action}`).toBe(true);
+    }
+  });
+
   it("scores the four outcomes", () => {
     expect(scoreOutcome("A", "A")).toBe("correctFill");
     expect(scoreOutcome("A", "B")).toBe("wrongFill");
