@@ -1,4 +1,4 @@
-import { cp, readFile, writeFile } from "node:fs/promises";
+import { cp, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
@@ -7,7 +7,7 @@ import { chromium, expect, test } from "@playwright/test";
 const dist = fileURLToPath(new URL("../../dist", import.meta.url));
 const form = new URL("../fixtures/mv3-form.html", import.meta.url);
 
-async function verifyAutofill(extensionPath) {
+async function verifyAutofill(extensionPath, captureDir) {
   const html = await readFile(form);
   const server = createServer((_, response) => {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
@@ -22,6 +22,13 @@ async function verifyAutofill(extensionPath) {
   try {
     context = await chromium.launchPersistentContext("", {
       channel: "chromium",
+      ...(captureDir && {
+        slowMo: 220,
+        recordVideo: {
+          dir: captureDir,
+          size: { width: 1280, height: 782 },
+        },
+      }),
       args: [
         "--disable-extensions-except=" + extensionPath,
         "--load-extension=" + extensionPath,
@@ -97,6 +104,12 @@ async function verifyAutofill(extensionPath) {
     expect(errors).toEqual([]);
     expect(failed).toEqual([]);
     expect(external).toEqual([]);
+    if (captureDir) {
+      await context.close();
+      context = undefined;
+      await rename(await panel.video().path(), join(captureDir, "vault-and-autofill.webm"));
+      await rename(await target.video().path(), join(captureDir, "fictional-form.webm"));
+    }
   } finally {
     await context?.close();
     server.closeAllConnections();
@@ -105,7 +118,11 @@ async function verifyAutofill(extensionPath) {
 }
 
 test("unpacked MV3 fills from a persisted vault and reports unavailable AI without cloud traffic",
-  () => verifyAutofill(dist));
+  ({}, testInfo) => {
+    const capture = process.env.LOCALFORM_RECORD_DEMO === "1";
+    if (capture) testInfo.setTimeout(90_000);
+    return verifyAutofill(dist, capture ? testInfo.outputPath("demo") : undefined);
+  });
 test("unpacked MV3 injects the matcher before autofill when the tab has no content script", async ({}, testInfo) => {
   const extensionPath = testInfo.outputPath("extension");
   await cp(dist, extensionPath, { recursive: true });

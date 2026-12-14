@@ -5,3 +5,4 @@ extension/lib/firebase-config.js
 extension/vendor/
 playwright-report/
 test-results/
+/video/remotion-v9/out/
