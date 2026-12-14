@@ -194,3 +194,134 @@ test("packaged autofill agrees with the offline field-decision fixture", async (
     await context.close();
   }
 });
+
+test("driveSync persists merged promptGuidance inside the worker queue without clobbering concurrent edits or losing state on panel close / upload failure (#22)", async () => {
+  const context = await chromium.launchPersistentContext("", {
+    channel: "chromium",
+    args: [
+      "--disable-extensions-except=" + dist,
+      "--load-extension=" + dist,
+      "--disable-blink-features=AIPromptAPI",
+    ],
+  });
+  try {
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    const panel = await context.newPage();
+    panel.setDefaultTimeout(5_000);
+    await panel.goto(new URL("sidepanel.html", worker.url()).href);
+
+    // Stub Drive transport inside the worker so real chrome.storage.local,
+    // enqueueMutation, driveSync, and sidepanel message handling execute end-to-end.
+    await worker.evaluate(() => {
+      const origGetManifest = chrome.runtime.getManifest.bind(chrome.runtime);
+      chrome.runtime.getManifest = () => ({
+        ...origGetManifest(),
+        oauth2: { client_id: "test-client-123456.apps.googleusercontent.com", scopes: [] }
+      });
+      chrome.identity.getAuthToken = async () => ({ token: "test-drive-token" });
+      chrome.identity.removeCachedAuthToken = async () => {};
+
+      globalThis.__driveTest = {
+        remotePayload: {
+          schemaVersion: 1,
+          userContextVault: [{ id: "remote-1", key: "City", value: "San Francisco", category: "Contact", updatedAt: 2000 }],
+          learnedMappings: [],
+          learnedAliases: [],
+          fillOutcomes: [],
+          syncTombstones: [],
+          promptGuidance: [{ id: "global", text: "Remote synced guidance", updatedAt: 2000 }]
+        },
+        failPush: false,
+        releasePush: null,
+        pushStarted: null,
+        resetPushGate() {
+          this.pushStarted = new Promise((resolve) => { this._markPushStarted = resolve; });
+          this._pushGate = new Promise((resolve) => { this.releasePush = resolve; });
+        }
+      };
+      globalThis.__driveTest.resetPushGate();
+
+      const origFetch = globalThis.fetch.bind(globalThis);
+      globalThis.fetch = async (url, init = {}) => {
+        const href = String(url);
+        if (!href.includes("googleapis.com")) return origFetch(url, init);
+        const method = (init.method || "GET").toUpperCase();
+        if (method === "GET" && href.includes("spaces=appDataFolder")) {
+          return new Response(JSON.stringify({ files: [{ id: "file-1" }] }), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        if (method === "GET" && href.includes("/files/file-1?alt=media")) {
+          return new Response(JSON.stringify(globalThis.__driveTest.remotePayload), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        if (method === "PATCH" || method === "POST") {
+          globalThis.__driveTest._markPushStarted();
+          await globalThis.__driveTest._pushGate;
+          if (globalThis.__driveTest.failPush) {
+            return new Response("upstream upload failure", { status: 500 });
+          }
+          return new Response(JSON.stringify({ id: "file-1" }), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        return new Response("unexpected", { status: 404 });
+      };
+    });
+
+    // Scenario 1: Throttled upload + user edits guidance after local merge before sync reply.
+    const syncPromise = panel.evaluate(() => chrome.runtime.sendMessage({ type: "drive:sync" }));
+    await worker.evaluate(() => globalThis.__driveTest.pushStarted);
+
+    // Merged guidance is already committed locally before push completes.
+    const midSync = await worker.evaluate(() => chrome.storage.local.get(["promptGuidance", "userContextVault"]));
+    expect(midSync.promptGuidance.global).toBe("Remote synced guidance");
+    expect(midSync.userContextVault.map((e) => e.id)).toContain("remote-1");
+
+    // User edits guidance in the panel while upload is still in flight.
+    await panel.evaluate(() =>
+      chrome.runtime.sendMessage({ type: "guidance:save", op: "edit", target: "global", text: "Newer local edit during upload", source: "user" })
+    );
+    await worker.evaluate(() => globalThis.__driveTest.releasePush());
+    const syncRes = await syncPromise;
+    expect(syncRes.ok).toBe(true);
+    expect(syncRes.promptGuidance).toBeUndefined();
+
+    // Newer local edit survives after drive:sync completes.
+    const afterSync = await worker.evaluate(() => chrome.storage.local.get(["promptGuidance", "driveSyncedAt"]));
+    expect(afterSync.promptGuidance.global).toBe("Newer local edit during upload");
+    expect(typeof afterSync.driveSyncedAt).toBe("number");
+
+    // Scenario 2 & 3: Panel closes during upload AND upload fails after local merge.
+    await worker.evaluate(async () => {
+      await chrome.storage.local.clear();
+      globalThis.__driveTest.remotePayload = {
+        schemaVersion: 1,
+        userContextVault: [{ id: "remote-2", key: "Role", value: "Engineer", category: "Work", updatedAt: 4000 }],
+        learnedMappings: [],
+        learnedAliases: [],
+        fillOutcomes: [],
+        syncTombstones: [],
+        promptGuidance: [{ id: "global", text: "Remote guidance survives failed push", updatedAt: 4000 }]
+      };
+      globalThis.__driveTest.failPush = true;
+      globalThis.__driveTest.resetPushGate();
+    });
+
+    await panel.evaluate(() => {
+      chrome.runtime.sendMessage({ type: "drive:sync" }).catch(() => {});
+    });
+    await worker.evaluate(() => globalThis.__driveTest.pushStarted);
+    await panel.close();
+    await worker.evaluate(() => globalThis.__driveTest.releasePush());
+    await expect.poll(async () => {
+      const s = await worker.evaluate(() => chrome.storage.local.get(["promptGuidance", "userContextVault", "driveSyncedAt"]));
+      return {
+        guidance: s.promptGuidance?.global,
+        vaultIds: (s.userContextVault || []).map((e) => e.id),
+        syncedAt: s.driveSyncedAt ?? null
+      };
+    }).toEqual({
+      guidance: "Remote guidance survives failed push",
+      vaultIds: ["remote-2"],
+      syncedAt: null
+    });
+  } finally {
+    await context.close();
+  }
+});

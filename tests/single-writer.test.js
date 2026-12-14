@@ -55,10 +55,18 @@ function extractRemoveKeys(source) {
   return keys;
 }
 
-const PROTECTED_KEYS = ["userContextVault", "pendingDeltas", "learningCases", "learnedAliases", "fillOutcomes", "learnedMappings"];
+const PROTECTED_KEYS = [
+  "userContextVault",
+  "pendingDeltas",
+  "learningCases",
+  "learnedAliases",
+  "fillOutcomes",
+  "learnedMappings",
+  "promptGuidance"
+];
 
 describe("single-writer boundary (source guard)", () => {
-  it("never writes or removes userContextVault/pendingDeltas from the side panel", () => {
+  it("never writes or removes userContextVault/pendingDeltas/promptGuidance from the side panel", () => {
     const written = extractSetKeys(sidepanelSrc);
     const removed = extractRemoveKeys(sidepanelSrc);
     for (const key of PROTECTED_KEYS) {
@@ -75,20 +83,21 @@ describe("single-writer boundary (source guard)", () => {
     expect(written).toContain("observerDomainAllowlist");
   });
 
-  it("documents promptGuidance, deltaFeedback and profileSources as panel-owned, never worker-written", () => {
+  it("documents deltaFeedback and profileSources as panel-owned, never worker-written", () => {
     const panel = extractSetKeys(sidepanelSrc);
     const worker = extractSetKeys(workerSrc);
-    for (const key of ["promptGuidance", "deltaFeedback", "profileSources"]) {
+    for (const key of ["deltaFeedback", "profileSources"]) {
       expect(panel, `sidepanel.js sets ${key}`).toContain(key);
       expect(PROTECTED_KEYS).not.toContain(key);
       expect(worker, `service-worker.js must not set ${key}`).not.toContain(key);
     }
   });
 
-  it("keeps the vault/delta writes in the service worker", () => {
+  it("keeps the vault/delta/guidance writes in the service worker", () => {
     const written = extractSetKeys(workerSrc);
     expect(written).toContain("userContextVault");
     expect(written).toContain("pendingDeltas");
+    expect(written).toContain("promptGuidance");
   });
 });
 
