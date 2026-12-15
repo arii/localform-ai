@@ -1607,15 +1607,22 @@ document.getElementById("btn-autofill-now").addEventListener("click", async () =
     const vaultFacts = groundedEntries(userContextVault);
     const longFormFields = [];
 
-    for (let i = 0; i < doc.fields.length; i++) {
-      const field = doc.fields[i];
-      const decision = decideField(field, {
+    // Decide every field against the pristine scan first: follow-up decisions
+    // read previous.value, so clearing below must not run until all decisions
+    // exist. Only "fill" decisions keep a value; everything else is cleared so
+    // the hydrate step cannot re-stamp (and count) pre-existing page values.
+    const decisions = doc.fields.map((field, i) =>
+      decideField(field, {
         previous: doc.fields[i - 1],
         vault: userContextVault,
         matchOpts,
         preDraftedCoverLetter: activeSessionContext?.preDraftedCoverLetter
-      });
-      if (decision.clear) field.value = "";
+      })
+    );
+    for (let i = 0; i < doc.fields.length; i++) {
+      const field = doc.fields[i];
+      const decision = decisions[i];
+      if (decision.action !== "fill") field.value = "";
       if (decision.action === "fill") {
         field.value = decision.value;
         if (decision.match) {

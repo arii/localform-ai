@@ -163,7 +163,9 @@ test("packaged autofill agrees with the offline field-decision fixture", async (
     await target.goto(url);
     await target.bringToFront();
     await panel.locator("#btn-autofill-now").click();
-    await expect(panel.locator("#autofill-status-box")).toHaveText(/Automatic fill: 5 of 12 fields.*Essay drafting failed:.*LanguageModel.*unavailable/s);
+    // #49: 4 genuine writes (project, materials, first-name, start-date); the
+    // pre-filled attendance "No" is abstained and no longer re-stamped/counted.
+    await expect(panel.locator("#autofill-status-box")).toHaveText(/Automatic fill: 4 of 12 fields.*Essay drafting failed:.*LanguageModel.*unavailable/s);
 
     for (const [id, decision] of Object.entries(expected)) {
       const control = target.locator("#" + id);
