@@ -30,7 +30,7 @@ Unpacked `dist/` in desktop Chrome is the real extension. Deterministic fill nee
 
 ## On-device AI (optional)
 
-Only needed for essay drafting, source extraction, or Ask. Open the AI Model tab to check each model's status; a downloadable model needs your click and an unmetered connection. Mobile Chrome and non-Plus Chromebooks are not supported, and when Nano is unavailable the badge says AI Unavailable.
+Only needed for essay drafting, source extraction, or Ask. I report each model in the AI Model tab as `available`, `downloadable`, `downloading`, or `unavailable`; a downloadable model needs your click and an unmetered connection, and an unavailable one means checking `chrome://on-device-internals` for device status. You need desktop Chrome 138 or newer, and Writer is still a developer-trial API so it may be missing even when Prompt works. The machine needs 22 GB free on the Chrome profile volume and either more than 4 GB GPU VRAM or 16 GB RAM with at least 4 CPU cores; a successful cloud request does not prove Gemini Nano is available locally.
 
 ## Cloud hybrid mode (optional)
 
