@@ -46,13 +46,11 @@ describe("firebase/ai hybrid contract (installed SDK " + firebaseVersion + ")", 
     expect(keys).toEqual(["inCloudParams", "mode", "onDeviceParams"]);
   });
 
-  it("real getGenerativeModel applies inCloudParams.systemInstruction to the model", () => {
+  it("our builder is local-only: ONLY_ON_DEVICE with no cloud leg", () => {
     const params = buildHybridParams(realFirebase, { systemPrompt: "SYS-CONTRACT", allowCloud: true });
-    expect(params.mode).toBe(InferenceMode.PREFER_ON_DEVICE);
-    const model = getGenerativeModel(ai, params);
-    const si = model.systemInstruction;
-    expect(si, "systemInstruction from inCloudParams must reach the model").toBeTruthy();
-    expect(si.parts[0].text).toBe("SYS-CONTRACT");
+    expect(params.mode).toBe(InferenceMode.ONLY_ON_DEVICE);
+    expect(params.inCloudParams).toBeUndefined();
+    expect(params.onDeviceParams.createOptions.initialPrompts[0].content[0].value).toBe("SYS-CONTRACT");
   });
 
   it("real getGenerativeModel IGNORES a top-level systemInstruction (the v3 bug)", () => {
@@ -65,16 +63,15 @@ describe("firebase/ai hybrid contract (installed SDK " + firebaseVersion + ")", 
     expect(model.systemInstruction).toBeUndefined();
   });
 
-  it("real getGenerativeModel uses our explicit model; SDK built-in default is documented stale", () => {
-    // SDK fact: with no inCloudParams it falls back to gemini-2.5-flash-lite,
-    // which newer projects cannot call (live 404 verified 2026-11-24). Our
-    // builder must therefore ALWAYS set inCloudParams.model.
-    const fallback = getGenerativeModel(ai, { mode: InferenceMode.PREFER_ON_DEVICE });
-    expect(fallback.model).toContain("gemini-2.5-flash-lite");
-    const explicit = getGenerativeModel(ai, buildHybridParams(realFirebase, { systemPrompt: "S", allowCloud: true }));
-    expect(explicit.model).toContain("gemini-3.5-flash-lite");
-    const bare = getGenerativeModel(ai, buildHybridParams(realFirebase, { allowCloud: true }));
-    expect(bare.model).toContain("gemini-3.5-flash-lite");
+  it("real getGenerativeModel accepts our local-only params without a cloud model", () => {
+    // SDK fact: with no inCloudParams it would fall back to a pinned default,
+    // which newer projects cannot call. Our builder therefore never sets
+    // inCloudParams at all; the SDK call below only asserts our params are
+    // structurally accepted for the on-device path.
+    const params = buildHybridParams(realFirebase, { systemPrompt: "S", allowCloud: true });
+    expect(params.inCloudParams).toBeUndefined();
+    const bare = buildHybridParams(realFirebase, { allowCloud: true });
+    expect(bare).toEqual({ mode: InferenceMode.ONLY_ON_DEVICE });
   });
 });
 

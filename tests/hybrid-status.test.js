@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   createHybridPromptSession,
-  describeCloudFailure,
   getHybridStatus,
   __resetHybridSessionForTests
 } from "../extension/lib/hybrid-session.js";
@@ -87,35 +86,25 @@ describe("getHybridStatus", () => {
   });
 });
 
-describe("describeCloudFailure", () => {
-  it("handles permission-denied errors", () => {
-    const err = new Error("permission-denied: access denied");
-    const msg = describeCloudFailure(err);
-    expect(msg).toBe("The cloud request was rejected (App Check or access). Nothing was answered by the cloud; on-device inference only works if Chrome's built-in model is available.");
-  });
-
-  it("handles generic errors", () => {
-    const err = new Error("some random failure");
-    const msg = describeCloudFailure(err);
-    expect(msg).toBe(`The cloud request failed: some random failure`);
-    expect(msg.length).toBeLessThanOrEqual(140);
-  });
-});
-
 describe("HybridPromptSession.prompt", () => {
-  it("rethrows original error and calls onError", async () => {
+  it("rethrows original error and calls onError with the local-only notice", async () => {
     const firebase = makeFakeFirebase();
     loadFirebaseBundle.mockResolvedValue(firebase);
     loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG });
-    const hybrid = await createHybridPromptSession({ allowCloud: true });
-    const originalError = new Error("network error");
-    firebase.__model.generateContent.mockRejectedValue(originalError);
-    const onError = vi.fn();
-    hybrid.onError = onError;
-    await expect(hybrid.prompt("test")).rejects.toThrow(originalError);
-    expect(onError).toHaveBeenCalledOnce();
-    expect(onError.mock.calls[0][0]).toBe("The cloud request failed: network error");
-    expect(hybrid.lastError).toBe("The cloud request failed: network error");
+    globalThis.LanguageModel = {};
+    try {
+      const hybrid = await createHybridPromptSession({ allowCloud: true });
+      const originalError = new Error("network error");
+      firebase.__model.generateContent.mockRejectedValue(originalError);
+      const onError = vi.fn();
+      hybrid.onError = onError;
+      await expect(hybrid.prompt("test")).rejects.toThrow(originalError);
+      expect(onError).toHaveBeenCalledOnce();
+      expect(onError.mock.calls[0][0]).toMatch(/cloud leg was removed/);
+      expect(hybrid.lastError).toMatch(/cloud leg was removed/);
+    } finally {
+      delete globalThis.LanguageModel;
+    }
   });
 });
 

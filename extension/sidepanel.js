@@ -5,7 +5,7 @@
 
 import { decideField } from "./lib/field-decision.js";
 import { checkGrounding, groundedEntries, pageFactLines, makeSuggestion, supportedSentences } from "./lib/answer-policy.js";
-import { createHybridPromptSession, getHybridStatus, isHybridConfigured } from "./lib/hybrid-session.js";
+import { createHybridPromptSession, isHybridConfigured } from "./lib/hybrid-session.js";
 import { deduplicateVault, sanitizeVaultEntries, describeVaultImport } from "./lib/vault.js";
 import { MAX_CHUNKS_PER_PAGE, MAX_CHUNKS_PER_RUN, PROFILE_FACTS_SCHEMA, collectSourcePages, extractFactsFromText, htmlToText } from "./lib/profile-ingest.js";
 import {
@@ -732,11 +732,8 @@ function showHybridModeLine(hybrid) {
   const el = document.getElementById("hybrid-mode-line");
   if (!el) return;
   let text = hybrid.allowCloud
-    ? "Cloud is on because you chose it. Prompts prefer the on-device model and may use cloud inference via Firebase AI Logic; each send asks first."
-    : "Firebase AI Logic is set to on-device only. Nothing is sent to the cloud unless you turn the cloud option on.";
-  if (hybrid.allowCloud && !getHybridStatus().appCheckActive) {
-    text += " App Check is not active (no debug token set), so a cloud request may be rejected if your Firebase project enforces it.";
-  }
+    ? "The cloud leg was removed: there is no cloud fallback, so prompts run on-device only even with Allow cloud AI on."
+    : "Firebase AI Logic is set to on-device only. Nothing is ever sent to the cloud.";
   el.textContent = text;
   el.style.display = "";
   hybrid.onError = (msg) => {
@@ -755,9 +752,9 @@ async function createPromptSession(onProgress, options = {}) {
     outputLanguage: options.outputLanguage || "en"
   };
 
-  // Hybrid inference (#BuildHybridAI): when a local Firebase config exists,
-  // every prompt goes through Firebase AI Logic in PREFER_ON_DEVICE mode
-  // (on-device Gemini Nano via the Prompt API, cloud fallback otherwise).
+  // Local-only hybrid inference (#BuildHybridAI, #19): when a local Firebase
+  // config exists, every prompt goes through Firebase AI Logic in
+  // ONLY_ON_DEVICE mode (on-device Gemini Nano via the Prompt API).
   // Without a config the built-in LanguageModel path below is unchanged.
   const hybrid = await createHybridPromptSession(sessionOptions).catch((err) => {
     console.warn("Firebase AI Logic hybrid session unavailable, using built-in APIs:", err);
