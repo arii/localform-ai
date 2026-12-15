@@ -341,41 +341,17 @@ test("Ask Stop cancels streaming transport, closes reader, suppresses discarded 
     panel.setDefaultTimeout(5_000);
     await panel.goto(new URL("sidepanel.html", worker.url()).href);
 
-    // Part 1: Verify real HybridPromptSession.promptStreaming inside the extension origin
-    // forwards signal to generateContentStream, closes the reader on abort, suppresses later
-    // chunks, does not record a model error, and still streams normally when not aborted.
+    // Part 1: Local-only (#19) with the Prompt API disabled: HybridPromptSession
+    // refuses before the SDK is reached, with the cloud-removed notice as the
+    // error, no cloud traffic attempted.
     const hybridResult = await panel.evaluate(async () => {
       const { HybridPromptSession } = await import(chrome.runtime.getURL("lib/hybrid-session.js"));
       const errors = [];
-      let receivedSignal = null;
-      let readerClosed = false;
-      let releaseSecondChunk;
-      const secondGate = new Promise((r) => { releaseSecondChunk = r; });
+      let sdkReached = false;
       const fakeModel = {
-        generateContentStream(_req, opts) {
-          receivedSignal = opts?.signal ?? null;
-          let idx = 0;
-          const stream = {
-            [Symbol.asyncIterator]() {
-              return {
-                async next() {
-                  idx += 1;
-                  if (idx === 1) return { value: { text: () => "chunk-1 " }, done: false };
-                  await secondGate;
-                  if (idx === 2) return { value: { text: () => "chunk-2-should-not-emit" }, done: false };
-                  return { value: undefined, done: true };
-                },
-                async return() {
-                  readerClosed = true;
-                  return { value: undefined, done: true };
-                }
-              };
-            }
-          };
-          return Promise.resolve({
-            stream,
-            response: Promise.resolve({ usageMetadata: { totalTokenCount: 19 }, inferenceSource: "IN_CLOUD" })
-          });
+        generateContentStream() {
+          sdkReached = true;
+          return Promise.resolve({ stream: (async function* () {})(), response: Promise.resolve({}) });
         }
       };
       const session = new HybridPromptSession(
@@ -384,72 +360,25 @@ test("Ask Stop cancels streaming transport, closes reader, suppresses discarded 
         { allowCloud: true }
       );
       session.onError = (e) => errors.push(e);
-
-      const controller = new AbortController();
-      const got = [];
-      let caughtName = null;
+      let message = null;
       try {
-        for await (const chunk of session.promptStreaming("long question", { signal: controller.signal })) {
-          got.push(chunk);
-          controller.abort();
-        }
+        for await (const _ of session.promptStreaming("long question")) { /* drain */ }
       } catch (err) {
-        caughtName = err?.name || String(err);
+        message = err?.message || String(err);
       }
-      releaseSecondChunk();
-
-      // Normal run without abort still completes and records usage.
-      const normalModel = {
-        generateContentStream() {
-          const chunks = [{ text: () => "hello " }, { text: () => "world" }];
-          let i = 0;
-          return Promise.resolve({
-            stream: {
-              [Symbol.asyncIterator]() {
-                return {
-                  async next() {
-                    if (i < chunks.length) return { value: chunks[i++], done: false };
-                    return { value: undefined, done: true };
-                  }
-                };
-              }
-            },
-            response: Promise.resolve({ usageMetadata: { totalTokenCount: 11 }, inferenceSource: "IN_CLOUD" })
-          });
-        }
-      };
-      const normalSession = new HybridPromptSession(
-        { getGenerativeModel: () => normalModel, InferenceMode: { PREFER_ON_DEVICE: "prefer_on_device", ONLY_ON_DEVICE: "only_on_device" } },
-        {},
-        { allowCloud: true }
-      );
-      normalSession.onError = (e) => errors.push(e);
-      let normalOut = "";
-      for await (const c of normalSession.promptStreaming("ok")) normalOut += c;
-
       return {
-        got,
-        caughtName,
-        signalForwarded: receivedSignal === controller.signal,
-        signalAborted: Boolean(receivedSignal?.aborted),
-        readerClosed,
+        refused: /cloud leg was removed/.test(message || ""),
+        sdkReached,
         lastError: session.lastError ?? null,
-        errorsCount: errors.length,
-        normalOut,
-        normalUsage: normalSession.contextUsage
+        errorsCount: errors.length
       };
     });
 
     expect(hybridResult).toEqual({
-      got: ["chunk-1 "],
-      caughtName: "AbortError",
-      signalForwarded: true,
-      signalAborted: true,
-      readerClosed: true,
-      lastError: null,
-      errorsCount: 0,
-      normalOut: "hello world",
-      normalUsage: 11
+      refused: true,
+      sdkReached: false,
+      lastError: expect.stringMatching(/cloud leg was removed/),
+      errorsCount: 1
     });
 
     // Part 2: End-to-end Ask UI Stop button with a streaming LanguageModel that ignores signal.

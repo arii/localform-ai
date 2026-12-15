@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   createHybridPromptSession,
   buildHybridParams,
@@ -93,6 +93,10 @@ describe("createHybridPromptSession", () => {
     vi.clearAllMocks();
     __resetHybridSessionForTests();
     delete self.FIREBASE_APPCHECK_DEBUG_TOKEN;
+    globalThis.LanguageModel = {};
+  });
+  afterEach(() => {
+    delete globalThis.LanguageModel;
   });
 
   it("returns null when no local config file exists", async () => {
@@ -113,7 +117,7 @@ describe("createHybridPromptSession", () => {
     expect(await createHybridPromptSession({ allowCloud: true })).toBeNull();
   });
 
-  it("initializes Firebase with App Check debug token and PREFER_ON_DEVICE", async () => {
+  it("initializes Firebase with App Check debug token and ONLY_ON_DEVICE, never a cloud leg", async () => {
     const firebase = fakeFirebase();
     loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG, appCheckDebugToken: "tok-1" });
     loadFirebaseBundle.mockResolvedValue(firebase);
@@ -126,16 +130,16 @@ describe("createHybridPromptSession", () => {
     expect(firebase.getGenerativeModel).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
-        mode: "PREFER_ON_DEVICE",
+        mode: "ONLY_ON_DEVICE",
         onDeviceParams: {
           createOptions: { initialPrompts: [{ role: "system", content: [{ type: "text", value: "SYS" }] }] }
-        },
-        inCloudParams: { model: "gemini-3.5-flash-lite", generationConfig: { maxOutputTokens: 4096 }, systemInstruction: "SYS" }
+        }
       })
     );
     // No ignored top-level systemInstruction (SDK 12.19 drops it with a warning).
     const params = firebase.getGenerativeModel.mock.calls[0][1];
     expect(params.systemInstruction).toBeUndefined();
+    expect(params.inCloudParams).toBeUndefined();
     expect(firebase.__model.initializeDeviceModel).toHaveBeenCalled();
   });
 
@@ -222,14 +226,14 @@ describe("createHybridPromptSession", () => {
     await new Promise((r) => setTimeout(r, 0)); // let the rejection settle through our catch
   });
 
-  it("buildHybridParams keeps the cloud default model and omits empty legs", () => {
+  it("buildHybridParams is always ONLY_ON_DEVICE with no cloud leg, even when allowCloud is true", () => {
     const firebase = { InferenceMode: { PREFER_ON_DEVICE: "PREFER_ON_DEVICE", ONLY_ON_DEVICE: "ONLY_ON_DEVICE" } };
     expect(buildHybridParams(firebase, { allowCloud: true })).toEqual({
-      mode: "PREFER_ON_DEVICE",
-      inCloudParams: { model: "gemini-3.5-flash-lite", generationConfig: { maxOutputTokens: 4096 } } // always explicit: the SDK's built-in default is stale for new projects
+      mode: "ONLY_ON_DEVICE"
     });
     const withSys = buildHybridParams(firebase, { systemPrompt: "SYS", allowCloud: true });
-    expect(withSys.inCloudParams).toEqual({ model: "gemini-3.5-flash-lite", generationConfig: { maxOutputTokens: 4096 }, systemInstruction: "SYS" });
+    expect(withSys.inCloudParams).toBeUndefined();
+    expect(withSys.onDeviceParams.createOptions.initialPrompts[0].content[0].value).toBe("SYS");
     expect(withSys.onDeviceParams.promptOptions).toBeUndefined();
   });
 });
@@ -277,16 +281,26 @@ describe("cloud is opt-in", () => {
     }
   });
 
-  it("with cloud on and no Prompt API, the SDK is reached (cloud is the user's choice)", async () => {
+  it("with cloud on and no Prompt API, the prompt refuses loudly and the SDK is never reached", async () => {
     const firebase = fakeFirebase();
     loadFirebaseBundle.mockResolvedValue(firebase);
     loadFirebaseConfig.mockResolvedValue({ firebaseConfig: VALID_CONFIG });
-    const session = await createHybridPromptSession({ allowCloud: true });
-    await session.prompt("hi");
-    expect(firebase.__model.generateContent).toHaveBeenCalled();
+    const had = Object.getOwnPropertyDescriptor(globalThis, "LanguageModel");
+    delete globalThis.LanguageModel;
+    try {
+      const session = await createHybridPromptSession({ allowCloud: true });
+      await expect(session.prompt("hi")).rejects.toThrow(/cloud leg was removed/);
+      await expect((async () => { for await (const _ of session.promptStreaming("hi")) { /* drain */ } })()).rejects.toThrow(/cloud leg was removed/);
+      expect(firebase.__model.generateContent).not.toHaveBeenCalled();
+      expect(firebase.__model.generateContentStream).not.toHaveBeenCalled();
+      expect(session.lastError).toMatch(/cloud leg was removed/);
+    } finally {
+      if (had) Object.defineProperty(globalThis, "LanguageModel", had);
+      else globalThis.LanguageModel = {};
+    }
   });
 
-  it("with cloud off, a failed prompt says nothing was sent and how to turn cloud on", async () => {
+  it("with cloud off, a failed on-device prompt says nothing was sent", async () => {
     const firebase = fakeFirebase();
     firebase.__model.generateContent.mockRejectedValue(new Error("on-device model unavailable"));
     loadFirebaseBundle.mockResolvedValue(firebase);
@@ -299,6 +313,6 @@ describe("cloud is opt-in", () => {
       delete globalThis.LanguageModel;
     }
     expect(session.lastError).toMatch(/nothing was sent/);
-    expect(session.lastError).toMatch(/Allow cloud AI/);
+    expect(session.lastError).toMatch(/no cloud fallback/);
   });
 });

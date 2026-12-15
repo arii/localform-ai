@@ -1,14 +1,11 @@
 // ============================================================================
 // LocalForm AI - Firebase AI Logic hybrid session (#BuildHybridAI)
 // ============================================================================
-// Routes prompt requests through the Firebase AI Logic Web SDK. By default the
-// mode is ONLY_ON_DEVICE: Gemini Nano via Chrome's Prompt API, never the cloud.
-// Only when the user turns on the cloud option does the mode become
-// PREFER_ON_DEVICE: on-device first, then the cloud-hosted Gemini Developer API
-// model. This is the same hybrid inference path the
-// #BuildHybridAI rules ask for, and it satisfies "imported and actually
-// called": every panel prompt goes through getGenerativeModel() here whenever
-// a local Firebase config exists.
+// Routes prompt requests through the Firebase AI Logic Web SDK in
+// ONLY_ON_DEVICE mode only: Gemini Nano via Chrome's Prompt API, never the
+// cloud. The cloud leg was removed (local-only per #19): no pinned model, no
+// inCloudParams, no PREFER_ON_DEVICE. Every panel prompt goes through
+// getGenerativeModel() here whenever a local Firebase config exists.
 //
 // The returned session mirrors the subset of Chrome's LanguageModel session
 // interface the panel uses ({ prompt, promptStreaming, destroy }), so callers
@@ -19,11 +16,9 @@
 // @firebase/ai types and runtime):
 // - With a hybrid `mode`, getGenerativeModel() IGNORES every top-level
 //   param except mode/onDeviceParams/inCloudParams (it warns and drops them),
-//   so the system prompt must be set per leg: inCloudParams.systemInstruction
-//   for cloud, onDeviceParams.createOptions.initialPrompts for on-device.
-// - inCloudParams requires an explicit model name; gemini-2.5-flash-lite is
-//   the SDK's own default when inCloudParams is omitted.
-// - Per-request generationConfig.responseSchema only reaches the CLOUD leg.
+//   so the system prompt is set via onDeviceParams.createOptions.initialPrompts.
+// - Per-request generationConfig.responseSchema only reached the removed
+//   CLOUD leg.
 //   On-device structured output comes exclusively from
 //   onDeviceParams.promptOptions.responseConstraint, fixed when the model is
 //   created - so this module keeps one model per distinct responseConstraint.
@@ -35,13 +30,6 @@ import { loadFirebaseBundle, loadFirebaseConfig } from "./firebase-loader.js";
 
 const REQUIRED_CONFIG_KEYS = ["apiKey", "projectId", "appId"];
 const PLACEHOLDER_VALUE = /^\s*(YOUR[_-]|TODO|REPLACE|XXX)/i;
-
-// In-cloud model for the hybrid cloud leg. The SDK's own fallback default
-// (gemini-2.5-flash-lite) is rejected for newer Firebase projects ("no longer
-// available to new users", verified live 2026-11-24), so this module ALWAYS
-// sets inCloudParams explicitly; gemini-3.5-flash-lite is the replacement the
-// API itself names in that error.
-const DEFAULT_HYBRID_IN_CLOUD_MODEL = "gemini-3.5-flash-lite";
 
 // Hard cap on every cloud response, thinking tokens included (Gemini API:
 // max_output_tokens "acts as a hard cutoff", https://ai.google.dev/gemini-api/docs/thinking).
@@ -83,18 +71,18 @@ export function configLooksUsable(config) {
 }
 
 // Builds getGenerativeModel() params that SDK 12.19 actually honors: nothing
-// but mode/onDeviceParams/inCloudParams at the top level. The system prompt
-// is applied to BOTH legs; a responseConstraint is applied to the on-device
-// leg as raw JSON Schema (the Prompt API's own format, forwarded unchanged).
+// but mode/onDeviceParams at the top level. The system prompt is applied via
+// onDeviceParams; a responseConstraint is applied to the on-device leg as raw
+// JSON Schema (the Prompt API's own format, forwarded unchanged).
 //
-// allowCloud is the user's explicit cloud opt-in and must be passed as a
-// boolean. Without it the mode is ONLY_ON_DEVICE and no cloud leg is built, so
-// nothing can reach the cloud: if the on-device model is unavailable the
-// prompt fails loudly instead of falling back. With it, the mode is
-// PREFER_ON_DEVICE (on-device first, cloud when needed).
+// Local-only per #19: the mode is always ONLY_ON_DEVICE and no cloud leg is
+// ever built, so nothing can reach the cloud. allowCloud is still accepted as
+// a boolean (the panel toggle owns it) but only selects the failure message:
+// with it on and no on-device model, the prompt fails loudly with the
+// cloud-removed notice instead of attempting any cloud call.
 export function buildHybridParams(firebase, { systemPrompt, responseConstraint, allowCloud } = {}) {
   if (typeof allowCloud !== "boolean") throw new Error("buildHybridParams: allowCloud must be true or false");
-  const params = { mode: allowCloud ? firebase.InferenceMode.PREFER_ON_DEVICE : firebase.InferenceMode.ONLY_ON_DEVICE };
+  const params = { mode: firebase.InferenceMode.ONLY_ON_DEVICE };
   const onDeviceParams = {};
   if (systemPrompt) {
     onDeviceParams.createOptions = {
@@ -105,23 +93,13 @@ export function buildHybridParams(firebase, { systemPrompt, responseConstraint, 
     onDeviceParams.promptOptions = { responseConstraint };
   }
   if (Object.keys(onDeviceParams).length > 0) params.onDeviceParams = onDeviceParams;
-  if (!allowCloud) return params;
-  // With cloud allowed, always set inCloudParams: it requires a model name, and
-  // the SDK's stale built-in default must never apply (see DEFAULT_HYBRID_IN_CLOUD_MODEL).
-  params.inCloudParams = {
-    model: DEFAULT_HYBRID_IN_CLOUD_MODEL,
-    generationConfig: { maxOutputTokens: CLOUD_MAX_OUTPUT_TOKENS }
-  };
-  if (systemPrompt) params.inCloudParams.systemInstruction = systemPrompt;
   return params;
 }
 
-// Warms the on-device model without blocking session creation: the SDK
-// documents that PREFER_ON_DEVICE falls back to cloud inference while the
-// on-device model is still downloading (and a first-time Nano download is
-// many GB), so awaiting here would stall every prompt flow. The promise is
-// always catch-handled so a failed or unsupported download can never surface
-// as an unhandled rejection.
+// Warms the on-device model without blocking session creation: a first-time
+// Nano download is many GB, so awaiting here would stall every prompt flow.
+// The promise is always catch-handled so a failed or unsupported download can
+// never surface as an unhandled rejection.
 function warmDeviceModel(model) {
   const ready = model.initializeDeviceModel?.(() => {});
   if (ready && typeof ready.catch === "function") {
@@ -172,20 +150,12 @@ export function getHybridStatus() {
   return { appCheckActive };
 }
 
-export function describeCloudFailure(err) {
-  const msg = (err?.message || String(err)).toLowerCase();
-  const code = (err?.code || "").toLowerCase();
-  const codeRejection = /app-?check|permission-denied/.test(code);
-  const msgRejection = /\bapp ?check\b|permission[_ -]?denied|\[403\]|\b403\b\s*(forbidden)?|status:?\s*403\b/i.test(msg);
-  if (codeRejection || msgRejection) {
-    return "The cloud request was rejected (App Check or access). Nothing was answered by the cloud; on-device inference only works if Chrome's built-in model is available.";
-  }
-  const short = (err?.message || String(err)).slice(0, 140);
-  return `The cloud request failed: ${short}`;
-}
 
 const CLOUD_OFF_MESSAGE =
-  "On-device AI is unavailable and the cloud option is off, so nothing was sent. Turn on \"Allow cloud AI\" in the AI Model tab to use the cloud.";
+  "On-device AI is unavailable, so nothing was sent. Use the Bootstrap button to download Chrome's on-device model; there is no cloud fallback.";
+
+const CLOUD_REMOVED_MESSAGE =
+  "The cloud leg was removed: this extension no longer calls any cloud model, so nothing was sent. Turn off Allow cloud AI and use on-device inference only.";
 
 export class HybridPromptSession {
   constructor(firebase, ai, { systemPrompt, allowCloud } = {}) {
@@ -204,12 +174,10 @@ export class HybridPromptSession {
     this.lastBackend = null;
   }
 
-  // The SDK sends the request to the cloud whenever Chrome has no Prompt API at
-  // all, whatever the mode says (it builds no on-device adapter then). With
-  // cloud off, refuse before the SDK is reached unless the Prompt API exists.
+  // No cloud leg exists anymore, so the Prompt API is always required:
+  // refuse before the SDK is reached when it is missing.
   assertNoCloudLeak() {
-    if (this.allowCloud) return;
-    if (!globalThis.LanguageModel) throw new Error(CLOUD_OFF_MESSAGE);
+    if (!globalThis.LanguageModel) throw new Error(this.allowCloud ? CLOUD_REMOVED_MESSAGE : CLOUD_OFF_MESSAGE);
   }
 
   getModel(responseConstraint) {
@@ -268,7 +236,7 @@ export class HybridPromptSession {
       return response.text();
     } catch (err) {
       if (!this.isAbortError(err, signal)) {
-        this.lastError = this.allowCloud ? describeCloudFailure(err) : CLOUD_OFF_MESSAGE;
+        this.lastError = this.allowCloud ? CLOUD_REMOVED_MESSAGE : CLOUD_OFF_MESSAGE;
         this.onError?.(this.lastError);
         throw err;
       }
@@ -341,7 +309,7 @@ export class HybridPromptSession {
         result?.response?.catch?.(() => {});
         throw err?.name === "AbortError" ? err : this.createAbortError(signal);
       }
-      this.lastError = this.allowCloud ? describeCloudFailure(err) : CLOUD_OFF_MESSAGE;
+      this.lastError = this.allowCloud ? CLOUD_REMOVED_MESSAGE : CLOUD_OFF_MESSAGE;
       this.onError?.(this.lastError);
       throw err;
     } finally {
