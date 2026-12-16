@@ -5,7 +5,6 @@
 import { htmlToText } from "./profile-ingest.js";
 
 export const DRIVE_API = "https://www.googleapis.com/drive/v3";
-export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
 export const PLACEHOLDER_CLIENT_ID = "YOUR_CLIENT_ID.apps.googleusercontent.com";
 export const DRIVE_MAX_BYTES = 500 * 1024;
 export const DRIVE_PAGE_SIZE = 50;

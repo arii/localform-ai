@@ -16,7 +16,6 @@ import { MAX_FILL_OUTCOMES } from "./outcomes.js";
 import { normalizeGuidance } from "./prompt-guidance.js";
 import { PROMPT_IDS } from "./prompts.js";
 
-export const DRIVE_APPDATA_SCOPE = "https://www.googleapis.com/auth/drive.appdata";
 export const SYNC_FILE_NAME = "localform-sync.json";
 export const SYNC_SCHEMA_VERSION = 1;
 export const MAX_TOMBSTONES = 500;

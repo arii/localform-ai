@@ -15,7 +15,6 @@ import { isSensitiveLabel } from "./sensitive.js";
 export const MAX_FILL_OUTCOMES = 500;
 export const STATS_WINDOW = 20; // distinct fills used for the kept-rate
 export const PASSES = ["learned", "autocomplete", "alias", "prompt"];
-export const OUTCOME_CLASSES = ["kept", "edited", "cleared"];
 
 // Whitespace and case differences are not a user edit.
 export function classifyOutcome(filled, submitted) {

@@ -275,7 +275,7 @@ silent fills.
   success.
 - The panel orchestrates fills via injected `chrome.scripting.executeScript`
   calls into the content script's `window.__LOCALFORM_SCAN__`,
-  `__LOCALFORM_HYDRATE__`, `__LOCALFORM_SNAPSHOT__`, `__LOCALFORM_AUDIT__`
+  `__LOCALFORM_HYDRATE__`, `__LOCALFORM_SNAPSHOT__`
   hooks (main frame first, then all frames), fills Stage-1 atomic vault fields
   deterministically, and enriches page context with the Chrome Built-in
   Summarizer / LanguageModel when available (`isPlus` path).
