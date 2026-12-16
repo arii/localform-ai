@@ -22,7 +22,6 @@ import { isSensitiveLabel } from "./sensitive.js";
 export const QUARANTINE_CLEAN_USES = 3;
 export const MAX_MAPPINGS = 100;
 export const MAX_MAPPING_HOSTS = 10;
-export const MAPPING_STATUSES = ["quarantined", "confirmed"];
 
 export { lookupMapping };
 

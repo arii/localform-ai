@@ -823,9 +823,6 @@
   window.__LOCALFORM_SNAPSHOT__ = () =>
     capturePageSnapshot();
 
-  window.__LOCALFORM_AUDIT__ = () =>
-    runUxAudit();
-
   // Message router from extension popup/sidepanel
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.action === "SCAN_PAGE_FORMS") {
