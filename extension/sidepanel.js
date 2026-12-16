@@ -1391,7 +1391,7 @@ document.getElementById("btn-scan-page").addEventListener("click", async () => {
 
     const doc = await sendToActiveTab({
       action: "SCAN_PAGE_FORMS",
-      options: { includePageContext: isPlus, includeCurrentValues: includeValues }
+      options: { includePageContext: isPlus, includeCurrentValues: includeValues, forceFresh: true }
     });
 
     // Phase 4: Enriched context via built-in Summarizer
@@ -1564,11 +1564,11 @@ document.getElementById("btn-autofill-now").addEventListener("click", async () =
     const tab = await getActiveTab();
     if (!tab?.id) throw new Error("No active web page found.");
 
-    // 1. Scan current form (reads fresh or pre-scanned cache)
+    // 1. Scan current form (always fresh: explicit fills must see the live DOM)
     const scanT0 = performance.now();
     const doc = await sendToActiveTab({
       action: "SCAN_PAGE_FORMS",
-      options: { includePageContext: true, includeCurrentValues: true }
+      options: { includePageContext: true, includeCurrentValues: true, forceFresh: true }
     });
 
     Telemetry.logTrace({

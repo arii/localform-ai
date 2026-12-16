@@ -218,7 +218,7 @@
         group.constraints.options.push({
           label: optLabel,
           value: el.value,
-          selected: el.checked
+          selected: options.includeCurrentValues ? el.checked : false
         });
         if (el.checked && options.includeCurrentValues) {
           group.value = el.value;
@@ -252,7 +252,7 @@
           ? Array.from(el.options).map((o) => ({
               label: o.text.trim(),
               value: o.value,
-              selected: o.selected
+              selected: options.includeCurrentValues ? o.selected : false
             }))
           : undefined;
 
