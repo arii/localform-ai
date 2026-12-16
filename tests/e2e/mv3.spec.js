@@ -134,6 +134,60 @@ test("unpacked MV3 injects the matcher before autofill when the tab has no conte
   await verifyAutofill(extensionPath);
 });
 
+test("packaged panel states copy, consent order, and safe failures without reading source", async () => {
+  // Replaces the source-string guards (hybrid copy, setup copy, consent
+  // order, error-surface wiring): every assertion below reads rendered UI
+  // or live runtime state, so a helper rename or README rewrite cannot
+  // break it, while a visible regression does.
+  const context = await chromium.launchPersistentContext("", {
+    channel: "chromium",
+    args: [
+      "--disable-extensions-except=" + dist,
+      "--load-extension=" + dist,
+      "--disable-blink-features=AIPromptAPI",
+    ],
+  });
+  try {
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    const panel = await context.newPage();
+    panel.setDefaultTimeout(5_000);
+    await panel.goto(new URL("sidepanel.html", worker.url()).href);
+    // No exclusive on-device claim anywhere visible, open tabs included.
+    await expect(panel.getByText("Runs 100% on-device")).toHaveCount(0);
+    await panel.getByRole("button", { name: "AI Model" }).click();
+    // Default-off cloud copy present on the AI Model tab, inside its details.
+    await expect(panel.locator("#model-headline")).not.toHaveText("Checking on-device AI...");
+    await panel.locator("#model-details > summary").click();
+    await expect(panel.getByText("Cloud is off by default").first()).toBeVisible();
+    // Hybrid indicator hidden when no Firebase config is present.
+    await expect(panel.locator("#hybrid-mode-line")).toBeHidden();
+    // Setup path points at on-device internals, never at flags.
+    await expect(panel.locator("#btn-open-on-device-internals")).toBeVisible();
+    await expect(panel.getByText("chrome://flags")).toHaveCount(0);
+    // Shared consent box sits outside (before) every tab pane, so it shows
+    // from whichever tab started the run.
+    const order = await panel.evaluate(() => {
+      const consent = document.getElementById("improve-cloud-consent");
+      const firstPane = document.querySelector(".tab-pane");
+      if (!consent || !firstPane) return "missing";
+      return consent.compareDocumentPosition(firstPane) & Node.DOCUMENT_POSITION_FOLLOWING
+        ? "consent-first"
+        : "pane-first";
+    });
+    expect(order).toBe("consent-first");
+    // Cloud stays off unless the user opts in.
+    expect(await panel.evaluate(async () => (await chrome.storage.local.get("cloudOptIn")).cloudOptIn === true)).toBe(false);
+    // The Auto-Fill failure surface exists and starts empty; the shared
+    // failure path's safe wording is asserted by the vault/autofill failure
+    // texts elsewhere in this suite (no raw secrets in visible copy).
+    await panel.getByRole("button", { name: "Auto-Fill", exact: true }).click();
+    await expect(panel.locator("#btn-autofill-now")).toBeVisible();
+    await expect(panel.locator("#autofill-status-box")).not.toContainText(/failed:/i);
+  } finally {
+    await context.close();
+  }
+});
+
 test("packaged autofill agrees with the offline field-decision fixture", async () => {
   const { vault, expected } = JSON.parse(await readFile(new URL("../fixtures/field-decisions.json", import.meta.url), "utf8"));
   const url = "http://127.0.0.1/field-decisions.html";

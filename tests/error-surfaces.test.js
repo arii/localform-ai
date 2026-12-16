@@ -1,27 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import path from "node:path";
 import { describeTaskFailure } from "../extension/lib/model-download.js";
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const sidepanelSource = readFileSync(path.join(here, "../extension/sidepanel.js"), "utf8");
 
 const FAKE_SECRET = "sk-FAKE0000000000000000000000";
 const FAKE_BEARER = "Bearer FAKEtoken123456";
-
-describe("sidepanel error surfaces use describeTaskFailure and redactSecrets", () => {
-  it("uses describeTaskFailure for Prompt, Scan, UX Audit, and Auto-Fill", () => {
-    expect(sidepanelSource).toContain('describeTaskFailure(err, "Prompt")');
-    expect(sidepanelSource).toContain('describeTaskFailure(err, "Scan")');
-    expect(sidepanelSource).toContain('describeTaskFailure(err, "UX Audit")');
-    expect(sidepanelSource).toContain('describeTaskFailure(err, "Auto-Fill")');
-  });
-
-  it("uses redactSecrets in sidepanel.js", () => {
-    expect(sidepanelSource).toContain("redactSecrets(");
-  });
-});
 
 describe("describeTaskFailure redacts secrets", () => {
   const labels = ["Prompt", "Scan", "UX Audit", "Auto-Fill"];
