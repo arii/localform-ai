@@ -12,7 +12,7 @@ function matchInput(field, label) {
   return { label, autocomplete: field.constraints?.autocomplete, name: field.locator?.name || "", type };
 }
 
-export function decideField(field, { previous, vault, matchOpts, preDraftedCoverLetter } = {}) {
+export function decideField(field, { previous, vault, matchOpts } = {}) {
   const query = (field.query || "").toLowerCase().trim();
   if (FOLLOW_UP.test(query) && (!previous || [false, "No", null, ""].includes(previous.value))) {
     return { action: "abstain", reason: "inactive-follow-up", clear: true };
@@ -41,9 +41,6 @@ export function decideField(field, { previous, vault, matchOpts, preDraftedCover
 
   if (field.inputType === "textarea" || ESSAY.test(query)) {
     if (match?.entry.value) return { action: "fill", value: match.entry.value, match };
-    if (preDraftedCoverLetter && /cover letter|note|motivation|why/i.test(query)) {
-      return { action: "review", value: preDraftedCoverLetter, reason: "AI draft, needs your review" };
-    }
     return { action: "draft" };
   }
 
