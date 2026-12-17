@@ -16,6 +16,7 @@ import {
   selectVaultFacts
 } from "./lib/ask-context.js";
 import { MAX_DRIVE_FILES_PER_RUN } from "./lib/drive-import.js";
+import { createDrivePicker } from "./lib/drive-picker.js";
 import { improvementSummary } from "./lib/improvement-summary.js";
 import { errorInfo as syncErrorInfo, formatSyncFailure } from "./lib/drive-sync.js";
 import { runFieldDraft } from "./lib/draft-field.js";
@@ -2803,8 +2804,11 @@ document.getElementById("source-file-input")?.addEventListener("change", async (
 // Google Drive import: pick files, fetch their text through the worker and
 // append it to the text box, so it runs through the same chunk -> extract ->
 // Review & Merge Queue path as pasted text. Read-only; no vault writes.
-let drivePageToken = "";
 const driveButton = document.getElementById("btn-drive-import");
+const drivePicker = createDrivePicker({
+  send: ({ search, pageToken }) =>
+    chrome.runtime.sendMessage({ type: "drive:list", search, pageToken }),
+});
 
 async function initDriveImport() {
   if (!driveButton) return;
@@ -2820,21 +2824,20 @@ async function initDriveImport() {
     : "Not configured: set oauth2.client_id in manifest.json (see README).";
 }
 
-async function loadDriveFiles({ append = false } = {}) {
+function renderDriveResult(result) {
   const progress = document.getElementById("source-progress");
   const list = document.getElementById("drive-file-list");
-  progress.textContent = "Loading Drive files...";
-  const res = await chrome.runtime.sendMessage({
-    type: "drive:list",
-    search: document.getElementById("drive-search").value,
-    pageToken: append ? drivePageToken : undefined
-  });
-  if (!res || res.error) {
-    progress.textContent = `Drive: ${res?.error || "No response from service worker"}`;
+  // Ignored (duplicate click, no cursor) and stale (superseded search)
+  // results change nothing: rows, cursor and progress belong to the
+  // committed search.
+  if (!result || result.ignored || result.stale) return;
+  if (result.error) {
+    progress.textContent = `Drive: ${result.error}`;
     return;
   }
-  if (!append) list.textContent = "";
-  for (const f of res.files) {
+  if (!result.append) list.textContent = "";
+  list.querySelector("[data-drive-empty]")?.remove();
+  for (const f of result.files) {
     const row = document.createElement("label");
     row.style.cssText = "display:flex; gap:6px; align-items:center; margin-bottom:3px; cursor:pointer;";
     const box = document.createElement("input");
@@ -2847,18 +2850,35 @@ async function loadDriveFiles({ append = false } = {}) {
     row.append(box, name);
     list.append(row);
   }
-  if (!list.children.length) list.textContent = "No supported files found.";
-  drivePageToken = res.nextPageToken || "";
-  document.getElementById("btn-drive-more").style.display = drivePageToken ? "" : "none";
+  // The empty message is a removable row of its own, so a later page with
+  // supported files replaces it instead of leaving it next to real rows.
+  if (!list.querySelector("label")) {
+    const empty = document.createElement("div");
+    empty.dataset.driveEmpty = "";
+    empty.textContent = "No supported files found.";
+    list.append(empty);
+  }
+  document.getElementById("btn-drive-more").style.display = result.hasMore ? "" : "none";
   progress.textContent = "";
+}
+
+async function searchDriveFiles() {
+  document.getElementById("source-progress").textContent = "Loading Drive files...";
+  renderDriveResult(await drivePicker.search(document.getElementById("drive-search").value));
+}
+
+async function loadMoreDriveFiles() {
+  if (drivePicker.state.inFlight) return;
+  document.getElementById("source-progress").textContent = "Loading Drive files...";
+  renderDriveResult(await drivePicker.loadMore());
 }
 
 driveButton?.addEventListener("click", async () => {
   document.getElementById("drive-picker").style.display = "block";
-  await loadDriveFiles();
+  await searchDriveFiles();
 });
-document.getElementById("btn-drive-search")?.addEventListener("click", () => loadDriveFiles());
-document.getElementById("btn-drive-more")?.addEventListener("click", () => loadDriveFiles({ append: true }));
+document.getElementById("btn-drive-search")?.addEventListener("click", () => searchDriveFiles());
+document.getElementById("btn-drive-more")?.addEventListener("click", () => loadMoreDriveFiles());
 document.getElementById("btn-drive-add")?.addEventListener("click", async () => {
   const progress = document.getElementById("source-progress");
   const ids = [...document.querySelectorAll("#drive-file-list input[type=checkbox]:checked")].map((b) => b.dataset.fileId);
