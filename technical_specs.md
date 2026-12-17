@@ -422,7 +422,7 @@ the other.
 Signature parts are normalized (`normalizeLabel`). **No field values are stored.**
 
 **Flow.** The panel tags matched fields with `entryId`, `entryKey` and `pass`
-(essays and pre-drafted cover letters are `prompt`) and hydrates with
+(essays drafted in Stage 2 are `prompt`) and hydrates with
 `options.trackFill` and one `fillId` per run (Stage 1 and the final essay
 hydrate; streaming partial hydrations do not track). The content script keeps an
 in-memory registry (element, filled value, signature). On submit, only if

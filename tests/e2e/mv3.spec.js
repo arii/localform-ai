@@ -234,17 +234,19 @@ test("packaged autofill agrees with the offline field-decision fixture", async (
       if (decision.action === "review") await expect(review.locator(".review-edit"), id).toHaveValue(decision.value);
     }
 
-    // A pre-existing draft makes the generic draft route observable without a model.
-    const preDraftedCoverLetter = "Example draft for review.";
+    // A draft stored by an older version must never be reused (#20): the
+    // essay field takes the normal draft route, which fails loudly here
+    // because the Prompt API is disabled, and no review row offers it.
+    const staleDraft = "Example draft for review.";
     await worker.evaluate((value) => chrome.storage.local.set({
       activeSessionContext: { preDraftedCoverLetter: value }
-    }), preDraftedCoverLetter);
+    }), staleDraft);
     await target.reload();
     await target.bringToFront();
     await panel.locator("#btn-autofill-now").click();
-    const draft = panel.locator('.review-row[data-field$="_role"] .review-edit');
-    await expect(draft).toHaveValue(preDraftedCoverLetter);
-    await expect(panel.locator(".review-row")).toHaveCount(2);
+    await expect(panel.locator("#autofill-status-box")).toContainText("Essay drafting failed:");
+    await expect(panel.locator('.review-row[data-field$="_role"]')).toHaveCount(0);
+    await expect(panel.locator(".review-edit")).not.toHaveValue(staleDraft);
     await expect(target.locator("#role")).toHaveValue("");
   } finally {
     await context.close();

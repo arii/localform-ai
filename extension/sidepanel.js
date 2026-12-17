@@ -134,8 +134,8 @@ async function createLocalPromptSession({ monitor, signal, systemPrompt } = {}) 
 }
 
 async function getClonedSession() {
-  // Hybrid inference (#BuildHybridAI): the answer-writing paths (Stage 2 and the
-  // cover letter pre-draft) take their session here, so a local Firebase config
+  // Hybrid inference (#BuildHybridAI): the answer-writing paths (Stage 2 essay
+  // drafting) take their session here, so a local Firebase config
   // must route them too, not only createPromptSession().
   const hybrid = await createHybridPromptSession({
     allowCloud: cloudActive(),
@@ -1616,8 +1616,7 @@ document.getElementById("btn-autofill-now").addEventListener("click", async () =
       decideField(field, {
         previous: doc.fields[i - 1],
         vault: userContextVault,
-        matchOpts,
-        preDraftedCoverLetter: activeSessionContext?.preDraftedCoverLetter
+        matchOpts
       })
     );
     for (let i = 0; i < doc.fields.length; i++) {
@@ -2357,11 +2356,7 @@ async function renderSessionContext() {
       observerSummary.textContent = parts.join("\n");
 
       if (observerBadge) {
-        if (activeSessionContext.preDraftedCoverLetter) {
-          observerBadge.textContent = "✅ Tailored Cover Letter Ready (0ms Instant Fill)";
-        } else {
-          observerBadge.textContent = "🎯 Target Context Saved";
-        }
+        observerBadge.textContent = "🎯 Target Context Saved";
       }
     }
 
@@ -2372,9 +2367,7 @@ async function renderSessionContext() {
         activeSessionContext.organization
       ].filter(Boolean).join(" @ ") || "Target Opportunity";
       autofillRole.textContent = title;
-      const descText = activeSessionContext.preDraftedCoverLetter
-        ? "✅ 0ms Cover Letter Ready | Grounded in target job"
-        : activeSessionContext.missionSummary || (activeSessionContext.keyRequirements || []).join(", ") || "";
+      const descText = activeSessionContext.missionSummary || (activeSessionContext.keyRequirements || []).join(", ") || "";
       autofillDesc.textContent = descText;
     }
   } else {
@@ -2384,68 +2377,6 @@ async function renderSessionContext() {
     if (targetBox) targetBox.checked = false;
     if (observerCard) observerCard.style.display = "none";
     if (autofillCard) autofillCard.style.display = "none";
-  }
-}
-
-// Background speculative cover letter pre-drafter ("Pre-Hit Go")
-async function preDraftTailoredCoverLetter(ctx, vault) {
-  if (!ctx) return;
-
-  const badgeEl = document.getElementById("session-context-badge");
-  if (badgeEl) badgeEl.textContent = "⚡ Pre-drafting tailored Cover Letter...";
-
-  let session;
-  try {
-    Telemetry.startTask(`Pre-drafting tailored response for ${ctx.organization || "target role"}...`, 35);
-    session = await getClonedSession();
-
-    const portfolioUrl =
-      vault.find((v) => v.id === "social.portfolio" || /portfolio|website/i.test(v.key))?.value || "";
-    const githubUrl =
-      vault.find((v) => v.id === "social.github" || /github/i.test(v.key))?.value || "";
-
-    const bioEntry = vault.find((v) => v.id === "custom.bio")?.value || "";
-    const allFacts = vault
-      .filter((v) => ["professional", "education", "social"].includes(v.category))
-      .map((v) => `- ${v.key}: ${v.value}`)
-      .join("\n");
-
-    const prompt =
-      `Write a concise, high-impact 2-paragraph technical application response for the candidate applying to:\n` +
-      `- Target Role: ${ctx.role || ctx.roleOrTopic || "Software Engineer"}\n` +
-      `- Target Organization: ${ctx.organization || "Company"}\n` +
-      `- Key Requirements: ${(ctx.keyRequirements || []).join("; ")}\n` +
-      `- Tech Stack / Keywords: ${(ctx.techStack || ctx.keywords || []).join(", ")}\n\n` +
-      `CANDIDATE FACTS (USE ONLY THESE REAL FACTS):\n` +
-      (portfolioUrl ? `- Portfolio URL: ${portfolioUrl}\n` : "") +
-      (githubUrl ? `- GitHub URL: ${githubUrl}\n` : "") +
-      `${bioEntry}\n${allFacts}\n\n` +
-      `STRICT RULES:\n` +
-      `1. Directly connect the candidate's hands-on experience and education from CANDIDATE FACTS to ${ctx.organization || "the team"}'s stack.\n` +
-      (portfolioUrl ? `2. Explicitly include the portfolio link (${portfolioUrl})${githubUrl ? ` and GitHub (${githubUrl})` : ""}.\n` : "") +
-      `3. Keep it under 175 words, concrete, first-person, and free of placeholders.`;
-
-    const drafted = await runObservablePrompt(session, prompt, {
-      label: `Pre-Draft (${ctx.organization || "Job"})`,
-      signal: Telemetry.activeAbortController?.signal
-    });
-    if (drafted && drafted.trim().length > 40) {
-      let cleanText = drafted.trim();
-      // Deterministic Link Guarantee: if the vault has a portfolio URL and Nano omitted it, append a clean link line
-      if (portfolioUrl && !cleanText.includes(portfolioUrl)) {
-        cleanText = `${cleanText}\n\nPortfolio & Projects: ${portfolioUrl}` + (githubUrl ? ` | GitHub: ${githubUrl}` : "");
-      }
-      ctx.preDraftedCoverLetter = cleanText;
-      await chrome.storage.local.set({ activeSessionContext: ctx });
-      if (badgeEl) badgeEl.textContent = "✅ Tailored Cover Letter Ready (0ms Instant Fill)";
-      renderSessionContext();
-    }
-  } catch (err) {
-    console.warn("Background cover letter pre-draft failed:", err);
-    if (badgeEl) badgeEl.textContent = describeTaskFailure(err, "Cover letter pre-draft");
-  } finally {
-    session?.destroy?.();
-    Telemetry.endTask();
   }
 }
 
@@ -2687,10 +2618,6 @@ document.getElementById("btn-capture-target-context")?.addEventListener("click",
     await chrome.storage.local.set({ activeSessionContext: targetContext });
     await renderSessionContext();
     btn.textContent = "Context Captured!";
-
-    // Speculative Pre-Computation: kick off background pre-draft of tailored cover letter
-    const { userContextVault = [] } = await chrome.storage.local.get(["userContextVault"]);
-    void preDraftTailoredCoverLetter(targetContext, userContextVault);
 
     setTimeout(() => {
       btn.textContent = originalText;
