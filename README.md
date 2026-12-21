@@ -4,11 +4,13 @@ I fill web forms from facts you saved in my vault. I show every suggestion so yo
 
 I keep your data on your device: the model runs locally through Chrome's built-in AI, and nothing leaves your machine unless you switch on an optional cloud or Drive feature, which always asks first. I learn only from what you approve: after you submit a form I record whether you kept, edited, or cleared each fill (never the values), and I use a learned rule only after you confirm it or three submissions agree.
 
+![LocalForm AI asking permission before sending form context to the optional cloud service](video/remotion-v9/public/ff/consent.png)
+
 Watch the [launch demo](https://youtu.be/liAf86oV9n0); the [v9 render and capture guide](video/remotion-v9/README.md) covers the demo pipeline.
 
 ## Start here
 
-You need desktop Google Chrome and Node.js. Deterministic filling works with no model download, no Firebase setup, and no Google sign-in.
+You need desktop Google Chrome and Node.js. Filling short fields from saved facts needs no model download or Google sign-in. For on-device drafting and extraction, you also need [Gemini Nano in desktop Chrome](#on-device-ai-optional).
 
 1. Install and build (verified with `npm ci` and `npm run check`):
    ```bash
